@@ -112,6 +112,14 @@ msgstr "{count, plural, one {#min} other {#min}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#w} other {#w}}"
 
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
+msgstr "{count, plural, one {Gekopieerd zonder # bijlage} other {Gekopieerd zonder # bijlagen}}"
+
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
+msgstr "{count, plural, one {Geëxporteerd zonder # bijlage} other {Geëxporteerd zonder # bijlagen}}"
+
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
@@ -329,8 +337,13 @@ msgstr "Iedereen toelaten om te zoeken naar {entityLabel}"
 
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
-msgid "Allow anyone to view and comment on project"
-msgstr "Iedereen toestaan om het project te bekijken en erop te reageren"
+msgid "Allow anyone to search for project"
+msgstr "Iedereen toestaan om naar het project te zoeken"
+
+#: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to view project"
+msgstr "Iedereen toestaan om het project te bekijken"
 
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "Allow merge requests"
@@ -1135,7 +1148,7 @@ msgstr "Detecteren via webbrowser"
 
 #: src/features/requests/components/diff-stats.tsx
 msgid "Diff"
-msgstr "Diff"
+msgstr "Verschil"
 
 #: src/routes/$projectId.diff.tsx
 msgid "Diff: {source} → {target}"
@@ -1909,7 +1922,7 @@ msgstr "Menu"
 
 #: src/features/requests/components/merge-button.tsx
 msgid "Merge"
-msgstr "Merge"
+msgstr "Samenvoegen"
 
 #: src/features/requests/components/merge-button.tsx
 msgid "Merge {objectReadable}: {objectTitle}"
@@ -1957,7 +1970,7 @@ msgstr "Ontbrekende repo-, source- of target-parameters"
 
 #: ../../../lib/web/src/features/accounts/types.ts
 msgid "Mochi web"
-msgstr "Mochi web"
+msgstr "Mochi-web"
 
 #: ../../../lib/web/src/components/options-menu.tsx
 msgid "Moderation"

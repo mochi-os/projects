@@ -112,6 +112,14 @@ msgstr "{count, plural, one {#דק} other {#דק}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#שב} other {#שב}}"
 
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
+msgstr "{count, plural, one {ההעתקה הושלמה ללא קובץ מצורף אחד} two {ההעתקה הושלמה ללא שני קבצים מצורפים} other {ההעתקה הושלמה ללא # קבצים מצורפים}}"
+
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
+msgstr "{count, plural, one {הייצוא הושלם ללא קובץ מצורף אחד} two {הייצוא הושלם ללא שני קבצים מצורפים} other {הייצוא הושלם ללא # קבצים מצורפים}}"
+
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
@@ -329,8 +337,13 @@ msgstr "לאפשר לכל אחד לחפש {entityLabel}"
 
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
-msgid "Allow anyone to view and comment on project"
-msgstr "אפשר לכולם לצפות בפרויקט ולהגיב עליו"
+msgid "Allow anyone to search for project"
+msgstr "אפשר לכולם לחפש את הפרויקט"
+
+#: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to view project"
+msgstr "אפשר לכולם לצפות בפרויקט"
 
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "Allow merge requests"
@@ -1139,7 +1152,7 @@ msgstr "השוואה"
 
 #: src/routes/$projectId.diff.tsx
 msgid "Diff: {source} → {target}"
-msgstr "הבדל: {source} → {target}"
+msgstr "הבדל: {source} ← {target}"
 
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "Directory"

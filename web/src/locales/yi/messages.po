@@ -112,6 +112,14 @@ msgstr "{count, plural, one {#מינ} other {#מינ}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#וואָך} other {#וואָך}}"
 
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
+msgstr "{count, plural, one {קאָפּירט אָן # בײַלאַגע} other {קאָפּירט אָן # בײַלאַגעס}}"
+
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
+msgstr "{count, plural, one {עקספּאָרטירט אָן # בײַלאַגע} other {עקספּאָרטירט אָן # בײַלאַגעס}}"
+
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
@@ -329,8 +337,13 @@ msgstr "דערלויב יעדן צו זוכן {entityLabel}"
 
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
-msgid "Allow anyone to view and comment on project"
-msgstr "דערלויבן עמעצן צו זען דעם פּראָיעקט און קאָמענטירן אויף אים"
+msgid "Allow anyone to search for project"
+msgstr "דערלויבן עמעצן צו זוכן פֿאַר פּראָיעקט"
+
+#: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to view project"
+msgstr "דערלויבן עמעצן צו זען דעם פּראָיעקט"
 
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "Allow merge requests"
@@ -1139,7 +1152,7 @@ msgstr "דיף"
 
 #: src/routes/$projectId.diff.tsx
 msgid "Diff: {source} → {target}"
-msgstr "דיף: {source} → {target}"
+msgstr "דיף: {source} ← {target}"
 
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "Directory"

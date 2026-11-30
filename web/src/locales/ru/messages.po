@@ -112,6 +112,14 @@ msgstr "{count, plural, one {#мин} other {#мин}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#нед} other {#нед}}"
 
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
+msgstr "{count, plural, one {Скопировано без # вложения} few {Скопировано без # вложений} many {Скопировано без # вложений} other {Скопировано без # вложения}}"
+
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
+msgstr "{count, plural, one {Экспортировано без # вложения} few {Экспортировано без # вложений} many {Экспортировано без # вложений} other {Экспортировано без # вложения}}"
+
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
@@ -329,8 +337,13 @@ msgstr "Разрешить всем искать {entityLabel}"
 
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
-msgid "Allow anyone to view and comment on project"
-msgstr "Разрешить всем просматривать и комментировать проект"
+msgid "Allow anyone to search for project"
+msgstr "Разрешить всем искать проект"
+
+#: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to view project"
+msgstr "Разрешить всем просматривать проект"
 
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "Allow merge requests"

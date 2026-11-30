@@ -95,6 +95,11 @@ export function ProjectPageContent({
         exportData: t`Export data`,
         loading: t`Loading...`,
         downloaded: (filename) => t`Downloaded ${filename}`,
+        exportMissing: (count) =>
+          plural(count, {
+            one: 'Exported without # attachment',
+            other: 'Exported without # attachments',
+          }),
         exportFailed: t`Failed to export data`,
         share,
         moveFailed: t`Failed to move`,
@@ -114,7 +119,7 @@ export function ProjectPageContent({
       duplicate={{
         menuAction: t`Copy`,
         api: projectsApi,
-        create: async (name, privacy) => {
+        create: async (name, privacy, readable) => {
           const response = await projectsApi.create({
             name,
             // Keeps the original's readable ids (PREFIX-1) and starts
@@ -124,6 +129,7 @@ export function ProjectPageContent({
             description: project.project.description,
             template: 'blank',
             privacy,
+            readable: readable ? 'true' : 'false',
           })
           const id = response.data?.fingerprint
           if (!id) throw new Error(t`Failed to copy project`)
@@ -146,11 +152,17 @@ export function ProjectPageContent({
           name: t`Name`,
           everything: t`Everything`,
           designOnly: t`Design only`,
-          allowSearch: t`Allow anyone to view and comment on project`,
+          allowSearch: t`Allow anyone to search for project`,
+          readable: t`Allow anyone to view project`,
           cancel: t`Cancel`,
           confirm: t`Copy`,
           duplicating: t`Copying project...`,
           duplicated: t`Project copied`,
+          missing: (count) =>
+            plural(count, {
+              one: 'Copied without # attachment',
+              other: 'Copied without # attachments',
+            }),
           failed: t`Failed to copy project`,
           defaultName: (name) => t`Copy of ${name}`,
           leftBehind: t`Could not remove the unfinished copy`,

@@ -5,7 +5,7 @@
 // Mochi Application Interface Exception - see license.txt and license-exception.md.
 
 {
-	"version": "2.143",
+	"version": "2.144",
 	"label": "app.name",
 	"classes": ["project"],
 	"paths": ["projects"],
@@ -16,7 +16,7 @@
 	"require": {"version": {"minimum": "2.0.19"}},
 
 	"database": {
-		"schema": 10,
+		"schema": 14,
 		"file": "projects.db",
 		"create": {"function": "database_create"},
 		"upgrade": {"function": "database_upgrade"},
@@ -104,7 +104,7 @@
 		":project/-/design/export": {"function": "action_design_export", "read": true},
 		":project/-/design/import": {"function": "action_design_import"},
 
-		":project/-/data/export": {"function": "action_data_export", "read": true},
+		":project/-/data/export": {"function": "action_data_export", "read": true}, // asset-ok: a download the client fetches with its app token
 		":project/-/data/export/warm": {"function": "action_data_export_warm"},
 		":project/-/data/import": {"function": "action_data_import"},
 
@@ -162,6 +162,8 @@
 		"access/revoke": {"function": "event_access_revoke"},
 		"sync/batch": {"function": "event_sync_batch"},
 		"design/replace": {"function": "event_design_replace"},
+		"member/add": {"function": "event_member_add"},
+		"member/remove": {"function": "event_member_remove"},
 		"mention/notify": {"function": "event_mention_notify"},
 
 		"project/update": {"function": "event_project_update"},

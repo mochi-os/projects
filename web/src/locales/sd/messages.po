@@ -112,6 +112,14 @@ msgstr "{count, plural, one {#م} other {#م}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#ه} other {#ه}}"
 
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
+msgstr "{count, plural, one {# منسلڪ کان سواءِ ڪاپي ٿيو} other {# منسلڪات کان سواءِ ڪاپي ٿيو}}"
+
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
+msgstr "{count, plural, one {# منسلڪ کان سواءِ برآمد ٿيو} other {# منسلڪات کان سواءِ برآمد ٿيو}}"
+
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
@@ -329,8 +337,13 @@ msgstr "سڀ ڪنهن کي {entityLabel} ڳولڻ جي اجازت ڏيو"
 
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
-msgid "Allow anyone to view and comment on project"
-msgstr "ڪنهن کي به پروجيڪٽ ڏسڻ ۽ ان تي تبصرو ڪرڻ جي اجازت ڏيو"
+msgid "Allow anyone to search for project"
+msgstr "ڪنهن کي به پروجيڪٽ ڳولڻ جي اجازت ڏيو"
+
+#: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to view project"
+msgstr "ڪنهن کي به پروجيڪٽ ڏسڻ جي اجازت ڏيو"
 
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "Allow merge requests"
@@ -1139,7 +1152,7 @@ msgstr "فرق"
 
 #: src/routes/$projectId.diff.tsx
 msgid "Diff: {source} → {target}"
-msgstr "فرق: {source} → {target}"
+msgstr "فرق: {source} ← {target}"
 
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "Directory"

@@ -5,8 +5,9 @@
 // A route file is split by TanStack: its page goes to a chunk loaded on
 // demand, and the rest stays in the first load. Anything another file imports
 // from a route file stays in the first load too, with everything it uses. The
-// CRM page body once sat in the first load this way, more than doubling it.
-// So no source file but the generated route tree may import a route file.
+// project page body once sat in the first load this way, more than
+// doubling it. So no source file but the generated route tree may import a
+// route file.
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'

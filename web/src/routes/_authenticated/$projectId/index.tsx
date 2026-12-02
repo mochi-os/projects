@@ -161,11 +161,12 @@ export function ProjectPageContent({
       labels={{
         pageActions: t`Open page actions`,
         createShort: t`New`,
-        // The lowercased name goes through a variable, so the extracted message
-        // keeps the named placeholder this app already ships.
+        // The name as the design gives it: each translation sets the casing
+        // of its own sentence. It goes through a variable, so the extracted
+        // message keeps the named placeholder this app already ships.
         createAction: (name) => {
           if (!name) return t`New`
-          const className = name.toLowerCase()
+          const className = name
           return t`New ${className}`
         },
         noClasses: t`Please add one or more classes to the project design.`,

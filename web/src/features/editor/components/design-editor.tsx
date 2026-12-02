@@ -489,34 +489,45 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
     const classId = result.data?.id
     if (!classId) return
 
-    if (parents.length > 0) {
+    try {
+      // Always sent, an empty list among them: the server's default for a
+      // class created without one is top level, which the dialog may not
+      // have shown.
       await setHierarchyMutation.mutateAsync({ classId, parents })
-    }
 
-    // Create each non-title field (title is auto-created by the backend)
-    for (const field of pendingFields) {
-      if (field.id === 'title') continue
-      const fieldResult = await createFieldMutation.mutateAsync({
-        classId,
-        name: field.name,
-        fieldtype: field.fieldtype,
-        rows: field.rows,
-      })
-      // Create options for enumerated fields
-      if (
-        field.fieldtype === 'enumerated' &&
-        field.options &&
-        fieldResult.data
-      ) {
-        for (const opt of field.options) {
-          await createOptionMutation.mutateAsync({
-            classId,
-            fieldId: fieldResult.data.id,
-            name: opt.name,
-            colour: opt.colour,
-          })
+      // Create each non-title field (title is auto-created by the backend)
+      for (const field of pendingFields) {
+        if (field.id === 'title') continue
+        const fieldResult = await createFieldMutation.mutateAsync({
+          classId,
+          name: field.name,
+          fieldtype: field.fieldtype,
+          rows: field.rows,
+        })
+        // Create options for enumerated fields
+        if (
+          field.fieldtype === 'enumerated' &&
+          field.options &&
+          fieldResult.data
+        ) {
+          for (const opt of field.options) {
+            await createOptionMutation.mutateAsync({
+              classId,
+              fieldId: fieldResult.data.id,
+              name: opt.name,
+              colour: opt.colour,
+            })
+          }
         }
       }
+    } catch (error) {
+      // The class already exists on the server and the sidebar shows it, so a
+      // retry from the still-open sheet would create a second one with the
+      // same name. Take the half-built class back out so the retry starts
+      // clean; the failed step's onError has already said what went wrong.
+      await projectsApi.deleteClass(projectId, classId).catch(() => {})
+      invalidateProject()
+      throw error
     }
   }
 

@@ -35,6 +35,7 @@ import {
   TooltipTrigger,
   TooltipContent,
   AddFieldDialog,
+  EntityDeleteConfirm,
 } from '@mochi/web'
 import {
   Check,
@@ -111,13 +112,20 @@ export function ClassSheet({
   const [pendingFields, setPendingFields] = useState<PendingField[]>([])
   const [addFieldOpen, setAddFieldOpen] = useState(false)
   const [mergeRequests, setMergeRequests] = useState(false)
+  // A class goes with every field, option and rule designed for it, on the
+  // owner and every subscriber, so the menu item asks first. Its label is the
+  // question's title.
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const deleteLabel = t`Delete class`
 
   // Reset state on open
   useEffect(() => {
     if (!open) return
     if (mode === 'create') {
       setName('')
-      setPendingParents([])
+      // A new class is top level unless the user says otherwise: the switch
+      // shows what the class is created with, and the hierarchy is always sent.
+      setPendingParents([''])
       setPendingFields([
         {
           id: 'title',
@@ -283,9 +291,9 @@ export function ClassSheet({
                 align='end'
                 onCloseAutoFocus={(e) => e.preventDefault()}
               >
-                <DropdownMenuItem onSelect={onDelete}>
+                <DropdownMenuItem onSelect={() => setConfirmDelete(true)}>
                   <Minus className='size-4' />
-                  <Trans>Delete class</Trans>
+                  {deleteLabel}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -524,6 +532,19 @@ export function ClassSheet({
           </Button>
         )}
       </SidePanelFooter>
+
+      {mode === 'edit' && onDelete && (
+        <EntityDeleteConfirm
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title={deleteLabel}
+          name={cls?.name ?? ''}
+          onConfirm={() => {
+            setConfirmDelete(false)
+            onDelete()
+          }}
+        />
+      )}
 
       {mode === 'create' && (
         <AddFieldDialog

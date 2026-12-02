@@ -22,6 +22,9 @@ vi.mock('@/api/projects', () => ({
     listObjects: vi.fn(),
     reorderFields: vi.fn(),
     reorderViews: vi.fn(),
+    createClass: vi.fn(),
+    setHierarchy: vi.fn(),
+    deleteClass: vi.fn(),
   },
 }))
 vi.mock('@mochi/web', async (importOriginal) => ({
@@ -30,19 +33,31 @@ vi.mock('@mochi/web', async (importOriginal) => ({
 }))
 vi.mock('./design-preview', () => ({ DesignPreview: () => null }))
 // The class sheet owns the field drag; here it lists the fields in the order
-// it is given and offers one button that reverses them.
+// it is given and offers one button that reverses them. In create mode it is
+// one button that creates a class with every parent switched off.
 vi.mock('./edit-dialogs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./edit-dialogs')>()),
   ClassSheet: ({
     mode,
     fields,
     onReorderFields,
+    onCreate,
   }: {
     mode?: string
     fields?: ProjectField[]
     onReorderFields?: (order: string[]) => void
+    onCreate?: (
+      name: string,
+      parents: string[],
+      fields: [],
+      mergeRequests: boolean
+    ) => Promise<void> | void
   }) =>
-    mode === 'create' ? null : (
+    mode === 'create' ? (
+      <button onClick={() => void onCreate?.('Story', [], [], false)}>
+        Create unparented class
+      </button>
+    ) : (
       <>
         <p>fields {fields?.map((field) => field.name).join(', ')}</p>
         <button
@@ -163,5 +178,31 @@ describe('DesignEditor reorder', () => {
     request.reject({ response: { status: 500 } })
     expect(await screen.findByText('fields Title, Owner')).toBeInTheDocument()
     expect(toastError).toHaveBeenCalledWith('Failed to reorder fields')
+  })
+})
+
+// A class created with Top level switched off is sent its empty list of
+// parents: left out, the server's default made it top level (#825).
+describe('DesignEditor class create', () => {
+  beforeEach(() => {
+    vi.mocked(projectsApi.listObjects).mockResolvedValue({
+      data: { objects: [] },
+    } as never)
+    vi.mocked(projectsApi.createClass).mockResolvedValue({
+      data: { id: 'story', name: 'Story', rank: 2 },
+    } as never)
+    vi.mocked(projectsApi.setHierarchy).mockResolvedValue({
+      data: { success: true },
+    } as never)
+  })
+
+  it('sends the hierarchy when no parent is chosen', async () => {
+    show()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Create unparented class' })
+    )
+    await waitFor(() =>
+      expect(projectsApi.setHierarchy).toHaveBeenCalledWith('p1', 'story', [])
+    )
   })
 })

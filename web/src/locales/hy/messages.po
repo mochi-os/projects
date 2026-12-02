@@ -112,11 +112,11 @@ msgstr "{count, plural, one {#ր} other {#ր}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#շաբ} other {#շաբ}}"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
 msgstr "{count, plural, one {Պատճենվեց առանց # կցորդի} other {Պատճենվեց առանց # կցորդի}}"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
 msgstr "{count, plural, one {Արտահանվեց առանց # կցորդի} other {Արտահանվեց առանց # կցորդի}}"
 
@@ -268,7 +268,7 @@ msgstr "Ավելացնել ստուգաթերթիկի կետ"
 msgid "Add class"
 msgstr "Ավելացնել դաս"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Add column"
 msgstr "Ավելացնել սյունակ"
 
@@ -336,12 +336,12 @@ msgid "Allow anyone to search for {entityLabel}"
 msgstr "Թույլատրել բոլորին որոնել {entityLabel}"
 
 #: src/features/projects/components/create-project-dialog.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Allow anyone to search for project"
 msgstr "Թույլատրել բոլորին որոնել նախագիծ"
 
 #: src/features/projects/components/create-project-dialog.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Allow anyone to view project"
 msgstr "Թույլատրել բոլորին դիտել նախագիծը"
 
@@ -384,7 +384,7 @@ msgstr "Այս հոսքին բաժանորդագրված ամեն ինչ կդա�
 msgid "Are you sure you want to delete \"{0}\"?"
 msgstr "Վստա՞հ եք, որ ուզում եք ջնջել «{0}»-ը։"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Are you sure you want to delete \"{title}\" and the {count, plural, one {# item} other {# items}} under it? This action cannot be undone."
 msgstr "Վստա՞հ եք, որ ուզում եք ջնջել «{title}»-ը և դրա տակ գտնվող {count, plural, one {# տարրը} other {# տարրը}}։ Այս գործողությունը հնարավոր չէ հետարկել։"
 
@@ -566,9 +566,9 @@ msgstr "Կարող է լինել ենթակա"
 #: ../../../lib/web/src/features/accounts/account-add.tsx
 #: ../../../lib/web/src/features/accounts/account-verify.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Cancel"
 msgstr "Չեղարկել"
 
@@ -842,25 +842,25 @@ msgstr "Պատճենվեց սեղմատախտակին"
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/ui/copy-button.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy"
 msgstr "Պատճենել"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/lib/share-labels.ts
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Copy link"
 msgstr "Պատճենել հղումը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy of {name}"
 msgstr "{name}-ի պատճեն"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy project"
 msgstr "Պատճենել նախագիծը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copying project..."
 msgstr "Նախագիծը պատճենվում է..."
 
@@ -890,7 +890,7 @@ msgstr "Չհաջողվեց բեռնել տարբերությունը"
 msgid "Could not load this document. Please try again later."
 msgstr "Չհաջողվեց բեռնել այս փաստաթուղթը։ Խնդրում ենք փորձել ավելի ուշ։"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Could not remove the unfinished copy"
 msgstr "Չհաջողվեց հեռացնել անավարտ պատճենը"
 
@@ -1112,9 +1112,9 @@ msgstr "Նվազման կարգով"
 msgid "Description"
 msgstr "Նկարագրություն"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Design"
 msgstr "Դիզայն"
 
@@ -1123,7 +1123,7 @@ msgstr "Դիզայն"
 msgid "Design imported"
 msgstr "Դիզայնը ներմուծված է"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Design only"
 msgstr "Միայն դիզայնը"
 
@@ -1176,7 +1176,7 @@ msgstr "Անջատված"
 msgid "Dismiss"
 msgstr "Հեռացնել"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Dismiss board hint"
 msgstr "Հեռացնել տախտակի հուշումը"
 
@@ -1194,7 +1194,7 @@ msgstr "Չի համապատասխանում պահանջվող ձևանմուշ�
 msgid "Done"
 msgstr "Կատարված է"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Double click on a column to add content"
 msgstr "Կրկնակի սեղմեք սյունակի վրա բովանդակություն ավելացնելու համար"
 
@@ -1213,8 +1213,8 @@ msgstr "Նախ ներբեռնեք պահուստավորումը"
 msgid "Download failed"
 msgstr "Ներբեռնումը ձախողվեց"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Downloaded {filename}"
 msgstr "Ներբեռնված է {filename}"
 
@@ -1223,7 +1223,7 @@ msgstr "Ներբեռնված է {filename}"
 msgid "Draft"
 msgstr "Սևագիր"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Drag columns to re-order them"
 msgstr "Քաշեք սյունակները՝ դրանք վերադասավորելու համար"
 
@@ -1308,7 +1308,7 @@ msgstr "Սխալ"
 msgid "Every minute"
 msgstr "Յուրաքանչյուր րոպե"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Everything"
 msgstr "Ամեն ինչ"
 
@@ -1331,7 +1331,7 @@ msgstr "Ծավալել բոլորը"
 msgid "Expand sidebar"
 msgstr "Ընդարձակել կողագոտին"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Export data"
 msgstr "Արտահանել տվյալները"
 
@@ -1351,7 +1351,7 @@ msgstr "Շատ մեծ"
 msgid "Failed to add account"
 msgstr "Չհաջողվեց ավելացնել հաշիվը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to add column"
 msgstr "Չհաջողվեց ավելացնել սյունակը"
 
@@ -1366,8 +1366,8 @@ msgstr "Չհաջողվեց ստուգել միաձուլման կարգավիճ�
 msgid "Failed to copy"
 msgstr "Չհաջողվեց պատճենել"
 
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to copy project"
 msgstr "Չհաջողվեց պատճենել նախագիծը"
 
@@ -1415,7 +1415,7 @@ msgstr "Չհաջողվեց ջնջել կցորդը"
 msgid "Failed to delete class"
 msgstr "Չհաջողվեց ջնջել դասը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to delete column"
 msgstr "Չհաջողվեց ջնջել սյունակը"
 
@@ -1447,7 +1447,7 @@ msgstr "Չհաջողվեց ջնջել նախագիծը"
 msgid "Failed to delete view"
 msgstr "Չհաջողվեց ջնջել տեսքը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to export data"
 msgstr "Չհաջողվեց արտահանել տվյալները"
 
@@ -1526,7 +1526,7 @@ msgid "Failed to merge"
 msgstr "Չհաջողվեց միաձուլել"
 
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to move"
 msgstr "Չհաջողվեց տեղափոխել"
 
@@ -1534,7 +1534,7 @@ msgstr "Չհաջողվեց տեղափոխել"
 msgid "Failed to post comment"
 msgstr "Չհաջողվեց հրապարակել մեկնաբանությունը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to re-order columns"
 msgstr "Չհաջողվեց վերադասավորել սյունակները"
 
@@ -1547,7 +1547,7 @@ msgstr "Չհաջողվեց կարդալ ֆայլը"
 msgid "Failed to remove access"
 msgstr "Չհաջողվեց հեռացնել մուտքը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to rename column"
 msgstr "Չհաջողվեց վերանվանել սյունակը"
 
@@ -1589,8 +1589,8 @@ msgstr "Չհաջողվեց սահմանել մուտքի մակարդակը"
 msgid "Failed to subscribe"
 msgstr "Չհաջողվեց բաժանորդագրվել"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Failed to unsubscribe"
 msgstr "Չհաջողվեց ապաբաժանորդագրվել"
 
@@ -1866,7 +1866,7 @@ msgid "Loading templates..."
 msgstr "Ձևանմուշները բեռնվում են..."
 
 #: ../../../lib/web/src/features/document/document-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Loading..."
 msgstr "Բեռնվում է..."
 
@@ -1936,7 +1936,7 @@ msgstr "Միաձուլման կոմիտ"
 msgid "Merge requests"
 msgstr "Միաձուլման հարցումներ"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Merge requests ({requestCount})"
 msgstr "Միաձուլման հարցումներ ({requestCount})"
 
@@ -2010,15 +2010,15 @@ msgstr "Իմ նախագիծը"
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name"
 msgstr "Անուն"
 
 #: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name cannot contain < or > characters"
 msgstr "Անունը չի կարող պարունակել < կամ > նիշերը"
 
@@ -2029,8 +2029,8 @@ msgstr "Անունը պարտադիր է"
 
 #: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name must be 1000 characters or less"
 msgstr "Անունը պետք է լինի 1000 նիշից ոչ ավելի"
 
@@ -2040,8 +2040,8 @@ msgid "Network error"
 msgstr "Ցանցի սխալ"
 
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "New"
 msgstr "Նոր"
 
@@ -2050,7 +2050,7 @@ msgctxt "sort order"
 msgid "New"
 msgstr "Նորերը"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "New {className}"
 msgstr "Նոր {className}"
 
@@ -2297,7 +2297,7 @@ msgstr "Բացել նավիգացիան"
 msgid "Open option actions"
 msgstr "Բացել տարբերակի գործողությունները"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Open page actions"
 msgstr "Բացել էջի գործողությունները"
 
@@ -2364,7 +2364,7 @@ msgstr "Ձևանմուշ (regex)"
 msgid "People"
 msgstr "Մարդիկ"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Please add one or more classes to the project design."
 msgstr "Խնդրում ենք ավելացնել մեկ կամ ավելի դասեր նախագծի ձևավորմանը։"
 
@@ -2451,7 +2451,7 @@ msgstr "Նախագիծ"
 msgid "Project actions"
 msgstr "Նախագծի գործողություններ"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Project copied"
 msgstr "Նախագիծը պատճենվեց"
 
@@ -2463,8 +2463,8 @@ msgstr "Նախագիծը ստեղծվեց"
 msgid "Project deleted"
 msgstr "Նախագիծը ջնջվեց"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Project name is required"
 msgstr "Նախագծի անունը պարտադիր է"
 
@@ -2509,7 +2509,7 @@ msgstr "Բարձրացված"
 msgid "Re-link your accounts on this server"
 msgstr "Նորից կապեք ձեր հաշիվները այս սերվերում"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Re-order columns"
 msgstr "Վերադասավորել սյունակները"
 
@@ -2756,7 +2756,7 @@ msgstr "Շաբաթ"
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/ui/editable-field-row.tsx
 #: ../../../lib/web/src/components/ui/secret-field.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Save"
 msgstr "Պահպանել"
 
@@ -2914,8 +2914,8 @@ msgstr "Մուտքը սահմանվում է..."
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 #: ../../../lib/web/src/components/options-menu.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Settings"
 msgstr "Կարգավորումներ"
 
@@ -3107,7 +3107,7 @@ msgstr "Տեսախցիկն արդեն օգտագործվում է"
 msgid "The camera request was not answered"
 msgstr "Տեսախցիկի հարցումը չպատասխանվեց"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "The copy may be incomplete. Check it before you use it."
 msgstr "Պատճենը կարող է թերի լինել։ Ստուգեք այն օգտագործելուց առաջ։"
 
@@ -3161,7 +3161,7 @@ msgid "This will permanently delete \"{projectName}\" and all its objects, comme
 msgstr "Սա մշտապես կջնջի \"{projectName}\"-ը և նրա բոլոր օբյեկտները, մեկնաբանությունները և կցորդները: Այս գործողությունը հնարավոր չէ չեղարկել:"
 
 #. placeholder {0}: project.project.name
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "This will remove \"{0}\" from your sidebar and stop updates for this project."
 msgstr "Սա կհեռացնի \"{0}\"-ը ձեր կողագոտուց և կդադարեցնի թարմացումներն այս նախագծի համար:"
 
@@ -3297,22 +3297,22 @@ msgid "Unknown"
 msgstr "Անհայտ"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribe"
 msgstr "Բաժանորդագրությունից հրաժարվել"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Unsubscribe from project?"
 msgstr "Հրաժարվե՞լ նախագծի բաժանորդագրությունից:"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribed"
 msgstr "Բաժանորդագրությունից հրաժարված"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribing..."
 msgstr "Հրաժարվում է բաժանորդագրությունից..."
 
@@ -3413,7 +3413,7 @@ msgstr "Դիտել կառավարակետերը"
 msgid "View only"
 msgstr "Միայն դիտել"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "View options"
 msgstr "Դիտել տարբերակները"
 

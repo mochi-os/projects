@@ -331,13 +331,10 @@ function RequestItem({
   }
 
   // The merge names its request, so the server records it merged in the same
-  // call; one that did not say so (an older server) is recorded here.
-  const handleMergeComplete = (recorded: boolean) => {
-    if (recorded) {
-      onMerged()
-    } else {
-      onUpdate({ status: 'merged' })
-    }
+  // call, and the request is read again. A client never sets the status
+  // itself: the server refuses "merged" from anything but a merge.
+  const handleMergeComplete = () => {
+    onMerged()
   }
 
   const handleTitleBlur = () => {
@@ -461,6 +458,7 @@ function RequestItem({
 
             <RepositorySelect
               value={request.repository}
+              name={request.name}
               onChange={handleRepoChange}
               disabled={readOnly || isMerged}
             />

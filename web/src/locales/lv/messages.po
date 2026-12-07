@@ -47,9 +47,15 @@ msgstr "(jūs)"
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
+#: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-tree-view.tsx
 msgid "[not set]"
 msgstr "[nav iestatīts]"
+
+#. placeholder {0}: data.behind
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {# behind} other {# behind}}"
+msgstr "{0, plural, one {# aizmugurē} other {# aizmugurē}}"
 
 #. placeholder {0}: conflicts.length
 #: src/features/requests/components/conflict-list.tsx
@@ -67,7 +73,7 @@ msgstr "{0, plural, zero {mainīti # faili} one {mainīts # fails} other {mainī
 msgid "{0, plural, one {# result} other {# results}}"
 msgstr "{0, plural, zero {# rezultātu} one {# rezultāts} other {# rezultāti}}"
 
-#. placeholder {0}: displayInfo.count
+#. placeholder {0}: displayInfo.rest
 #. placeholder {0}: selectedIds.length
 #. placeholder {0}: unknownIds.length
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -75,6 +81,11 @@ msgstr "{0, plural, zero {# rezultātu} one {# rezultāts} other {# rezultāti}}
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "{0, plural, one {# selected} other {# selected}}"
 msgstr "{0, plural, zero {# atlasīti} one {# atlasīts} other {# atlasīti}}"
+
+#. placeholder {0}: data.ahead
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {+# ahead} other {+# ahead}}"
+msgstr "{0, plural, one {+# priekšā} other {+# priekšā}}"
 
 #. placeholder {0}: countDeepChildren(object.id)
 #: ../../../lib/web/src/components/entity/entity-board-card.tsx
@@ -85,11 +96,6 @@ msgstr "{0, plural, zero {+# ligzdoti} one {+# ligzdots} other {+# ligzdoti}}"
 #: src/routes/_authenticated/$projectId/design.tsx
 msgid "{0} - Design"
 msgstr "{0} - Dizains"
-
-#. placeholder {0}: data.behind
-#: src/features/requests/components/merge-status.tsx
-msgid "{0} behind"
-msgstr "{0} aizmugurē"
 
 #. placeholder {0}: String(name)
 #: src/routes/_authenticated/$projectId_.settings.tsx
@@ -124,10 +130,6 @@ msgstr "{count, plural, zero {Eksportēts bez # pielikumiem} one {Eksportēts be
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
 msgstr "{day}, no {from} līdz {to}"
-
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "{entityLabel} name"
-msgstr "{entityLabel} nosaukums"
 
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
@@ -164,11 +166,6 @@ msgstr "{truncated, plural, zero {Vēl # failu nav parādīti} one {Vēl # fails
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "{unreadCount, plural, one {Open menu (# unread notification)} other {Open menu (# unread notifications)}}"
 msgstr "{unreadCount, plural, zero {Atvērt izvēlni (# neizlasītu paziņojumu)} one {Atvērt izvēlni (# neizlasīts paziņojums)} other {Atvērt izvēlni (# neizlasīti paziņojumi)}}"
-
-#. placeholder {0}: data.ahead
-#: src/features/requests/components/merge-status.tsx
-msgid "+{0} ahead"
-msgstr "+{0} priekšā"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "12 hours"
@@ -331,10 +328,6 @@ msgstr "Visu dienu"
 msgid "All projects"
 msgstr "Visi projekti"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Allow anyone to search for {entityLabel}"
-msgstr "Atļaut ikvienam meklēt: {entityLabel}"
-
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
 msgid "Allow anyone to search for project"
@@ -352,6 +345,11 @@ msgstr "Atļaut sapludināšanas pieprasījumus"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Allow sort by"
 msgstr "Atļaut kārtot pēc"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Amber"
+msgstr "Dzintara"
 
 #: ../../../lib/web/src/lib/api-response-interceptors.ts
 msgid "An error occurred"
@@ -494,10 +492,18 @@ msgstr "Baneris atjaunināts"
 msgid "Binary file not shown"
 msgstr "Binārais fails netiek rādīts"
 
-#: ../../../lib/web/src/components/member-list.tsx
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Black"
+msgstr "Melna"
+
 #: ../../../lib/web/src/components/member-list.tsx
 msgid "Block {name}"
 msgstr "Bloķēt {name}"
+
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Block member"
+msgstr "Bloķēt dalībnieku"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -514,6 +520,11 @@ msgstr "Navigācija uz neuzticamu saiti bloķēta"
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Blocks"
 msgstr "Bloki"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Blue"
+msgstr "Zila"
 
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 msgid "Board"
@@ -659,6 +670,11 @@ msgstr "Izvēlieties laiku"
 msgid "Choose language"
 msgstr "Izvēlies valodu"
 
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+msgid "Class"
+msgstr "Klase"
+
 #: src/features/editor/components/design-editor.tsx
 msgid "Classes"
 msgstr "Klases"
@@ -667,16 +683,13 @@ msgstr "Klases"
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
+#: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 msgid "Clear"
 msgstr "Notīrīt"
-
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Clear all"
-msgstr "Notīrīt visu"
 
 #: ../../../lib/web/src/components/search-input.tsx
 msgid "Clear search"
@@ -693,13 +706,9 @@ msgstr "Aizvērt"
 
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
+#: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Close navigation"
 msgstr "Aizvērt navigāciju"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Close panel"
-msgstr "Aizvērt paneli"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Close panel / cancel"
@@ -803,10 +812,6 @@ msgstr "Saturs nav atrasts."
 #: ../../../lib/web/src/lib/query-client.ts
 msgid "Content not modified"
 msgstr "Saturs nav mainīts"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Contextual information and details."
-msgstr "Konteksta informācija un detaļas."
 
 #: ../../../lib/web/src/components/responsive-confirm-dialog.tsx
 msgid "Continue"
@@ -918,10 +923,6 @@ msgstr "Neizdevās verificēt ar šo kontu. Lūdzu, mēģiniet vēlreiz."
 msgid "Create"
 msgstr "Izveidot"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Create {entityLabel}"
-msgstr "Izveidot {entityLabel}"
-
 #: src/features/objects/components/create-object-dialog.tsx
 msgid "Create a new item in this project"
 msgstr "Izveido jaunu vienumu šajā projektā"
@@ -962,14 +963,15 @@ msgstr "Izveidots {field}"
 msgid "Creating project..."
 msgstr "Veido projektu..."
 
-#: ../../../lib/web/src/components/map-view.tsx
-msgid "Current location"
-msgstr "Pašreizējā atrašanās vieta"
-
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 msgid "Custom"
 msgstr "Pielāgots"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Cyan"
+msgstr "Ciāna"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Dark"
@@ -1131,10 +1133,6 @@ msgstr "Tikai dizains"
 msgid "Design, create, edit, comment, and view"
 msgstr "Veidot, izveidot, rediģēt, komentēt un skatīt"
 
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Details Panel"
-msgstr "Detaļu panelis"
-
 #: ../../../lib/web/src/components/language-picker.tsx
 #: ../../../lib/web/src/components/timezone-select.tsx
 #: ../../../lib/web/src/components/timezone-select.tsx
@@ -1226,6 +1224,10 @@ msgstr "Melnraksts"
 #: src/features/projects/pages/project-page.tsx
 msgid "Drag columns to re-order them"
 msgstr "Velciet kolonnas, lai mainītu to secību"
+
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+msgid "Duplicated by"
+msgstr "Dublēja"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -1379,6 +1381,10 @@ msgstr "Neizdevās izveidot klasi"
 #: src/features/editor/components/design-editor.tsx
 msgid "Failed to create field"
 msgstr "Neizdevās izveidot lauku"
+
+#: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+msgid "Failed to create item"
+msgstr "Neizdevās izveidot vienumu"
 
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 #: ../../../lib/web/src/components/share-menu.tsx
@@ -1706,6 +1712,11 @@ msgstr "No motīva"
 msgid "Go back"
 msgstr "Atpakaļ"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Green"
+msgstr "Zaļa"
+
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Group"
 msgstr "Grupa"
@@ -1718,6 +1729,10 @@ msgstr "Grupēt pēc"
 #: ../../../lib/web/src/features/access/access-list.tsx
 msgid "Group: {0}"
 msgstr "Grupa: {0}"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgid "Hex code"
+msgstr "Heksadecimālais kods"
 
 #: ../../../lib/web/src/components/audit-timeline.tsx
 msgid "History"
@@ -1735,6 +1750,8 @@ msgid "Hot"
 msgstr "Aktuāli"
 
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "ID"
 msgstr "ID"
@@ -1820,6 +1837,10 @@ msgstr "Liels"
 msgid "Layout"
 msgstr "Izkārtojums"
 
+#: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+msgid "Letters, numbers, hyphens, and underscores only"
+msgstr "Tikai burti, cipari, defises un pasvītras"
+
 #: ../../../lib/web/src/components/post-tags.tsx
 msgid "Letters, numbers, spaces, hyphens, and slashes only"
 msgstr "Tikai burti, cipari, atstarpes, defises un slīpsvītras"
@@ -1829,6 +1850,8 @@ msgid "Light"
 msgstr "Gaišs"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Links"
 msgstr "Saites"
@@ -1917,6 +1940,7 @@ msgid "Members"
 msgstr "Dalībnieki"
 
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
+#: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "Menu"
 msgstr "Izvēlne"
 
@@ -1984,9 +2008,19 @@ msgstr "Pirmdiena"
 msgid "Month"
 msgstr "Mēnesis"
 
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "More actions"
+msgstr "Vairāk darbību"
+
 #: ../../../lib/web/src/components/options-menu.tsx
 msgid "More options"
 msgstr "Vairāk opciju"
+
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "Move to"
+msgstr "Pārvietot uz"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 msgid "Moved"
@@ -2008,6 +2042,7 @@ msgstr "Mans projekts"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
@@ -2191,6 +2226,7 @@ msgstr "Nav skatījumu"
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-field-editor.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
@@ -2254,10 +2290,6 @@ msgctxt "item number"
 msgid "Number"
 msgstr "Numurs"
 
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "On"
-msgstr "Ieslēgts"
-
 #: ../../../lib/web/src/features/errors/not-found-error.tsx
 msgid "Oops! Page Not Found!"
 msgstr "Hops! Lapa nav atrasta!"
@@ -2288,7 +2320,6 @@ msgstr "Atvērt dizaina darbības"
 msgid "Open menu"
 msgstr "Atvērt izvēlni"
 
-#: ../../../lib/web/src/components/layout/top-bar.tsx
 #: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Open navigation"
 msgstr "Atvērt navigāciju"
@@ -2323,6 +2354,11 @@ msgstr "Iespējas nosaukums"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Options"
 msgstr "Iespējas"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Orange"
+msgstr "Oranža"
 
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Other"
@@ -2363,6 +2399,11 @@ msgstr "Šablons (regex)"
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "People"
 msgstr "Cilvēki"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Pink"
+msgstr "Rozā"
 
 #: src/features/projects/pages/project-page.tsx
 msgid "Please add one or more classes to the project design."
@@ -2490,6 +2531,10 @@ msgid "Projects"
 msgstr "Projekti"
 
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
+msgid "Prompt reset to default"
+msgstr "Pamudinājums atiestatīts uz noklusējumu"
+
+#: ../../../lib/web/src/components/ai-prompts-editor.tsx
 msgid "Prompt saved"
 msgstr "Pamudinājums saglabāts"
 
@@ -2545,6 +2590,11 @@ msgstr "Ierakstīšana neizdevās. Lūdzu, mēģiniet vēlreiz."
 msgid "Recording produced no audio"
 msgstr "Ieraksts nesaturēja audio"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Red"
+msgstr "Sarkana"
+
 #: ../../../lib/web/src/components/layout/authenticated-layout.tsx
 msgid "Redirecting to login."
 msgstr "Pāradresē uz pieteikšanos."
@@ -2582,20 +2632,14 @@ msgstr "Atgādinājums"
 
 #: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/attachment-composer.tsx
+#: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/entity/add-field-dialog.tsx
 #: ../../../lib/web/src/features/access/access-list.tsx
 #: src/features/projects/components/create-project-dialog.tsx
 msgid "Remove"
 msgstr "Noņemt"
 
-#. placeholder {0}: filter.label
-#: ../../../lib/web/src/components/filter-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Remove {0} filter"
-msgstr "Noņemt {0} filtru"
-
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2636,6 +2680,10 @@ msgstr "Noņemt vienumu"
 msgid "Remove link"
 msgstr "Noņemt saiti"
 
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Remove member"
+msgstr "Noņemt dalībnieku"
+
 #: src/routes/_authenticated/$projectId_.settings.tsx
 msgid "Removing access..."
 msgstr "Noņem piekļuvi..."
@@ -2672,10 +2720,11 @@ msgstr "Aizstāj..."
 
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply"
 msgstr "Atbildēt"
 
-#. placeholder {0}: comment.name || comment.author
+#. placeholder {0}: comment.name
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply to {0}"
 msgstr "Atbildēt {0}"
@@ -2738,12 +2787,9 @@ msgid "RSS access revoked"
 msgstr "RSS piekļuve atsaukta"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: ../../../lib/web/src/components/options-menu.tsx
 msgid "RSS feed"
 msgstr "RSS plūsma"
-
-#: ../../../lib/web/src/components/options-menu.tsx
-msgid "RSS URL copied to clipboard"
-msgstr "RSS URL nokopēts starpliktuvē"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Saturday"
@@ -2767,7 +2813,6 @@ msgstr "Saglabā..."
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 #: ../../../lib/web/src/components/header-search.tsx
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2963,6 +3008,11 @@ msgstr "Notiek izrakstīšanās..."
 msgid "Single line of text only"
 msgstr "Tikai viena teksta rinda"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Slate"
+msgstr "Šīfera pelēka"
+
 #: ../../../lib/web/src/lib/preference-utils.ts
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Small"
@@ -3071,6 +3121,11 @@ msgstr "Tagi"
 #: src/features/requests/components/request-panel.tsx
 msgid "Target"
 msgstr "Mērķis"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Teal"
+msgstr "Zilganzaļa"
 
 #: ../../../lib/web/src/components/calendar/status.ts
 msgctxt "event status"
@@ -3194,13 +3249,6 @@ msgstr "Uz"
 msgid "Toggle section"
 msgstr "Pārslēgt sadaļu"
 
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-msgid "Toggle sidebar"
-msgstr "Pārslēgt sānjoslu"
-
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Toggle view options"
 msgstr "Pārslēgt skata opcijas"
@@ -3287,9 +3335,10 @@ msgstr "Amerikas Savienotās Valstis"
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
-#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
-#: ../../../lib/web/src/components/tree-row.tsx
+#: ../../../lib/web/src/components/entity/entity-queries.ts
+#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-table-header.tsx
 #: ../../../lib/web/src/features/accounts/types.ts
@@ -3421,6 +3470,11 @@ msgstr "Skata opcijas"
 msgid "Views"
 msgstr "Skati"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Violet"
+msgstr "Violeta"
+
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Voice recording is not supported in this browser"
 msgstr "Balss ierakstīšana šajā pārlūkā netiek atbalstīta"
@@ -3431,7 +3485,6 @@ msgid "Watch"
 msgstr "Skatīties"
 
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 msgid "Watched"
 msgstr "Skatīts"
 
@@ -3451,6 +3504,11 @@ msgstr "Nosūtījām verifikācijas kodu uz <0>{0}</0>. Ievadiet kodu zemāk, la
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Wednesday"
 msgstr "Trešdiena"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "White"
+msgstr "Balta"
 
 #: ../../../lib/web/src/components/calendar/date-header.tsx
 msgid "Year"

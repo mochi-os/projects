@@ -47,9 +47,15 @@ msgstr "(вы)"
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
+#: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-tree-view.tsx
 msgid "[not set]"
 msgstr "[не зададзена]"
+
+#. placeholder {0}: data.behind
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {# behind} other {# behind}}"
+msgstr "{0, plural, one {# ззаду} other {# ззаду}}"
 
 #. placeholder {0}: conflicts.length
 #: src/features/requests/components/conflict-list.tsx
@@ -67,7 +73,7 @@ msgstr "{0, plural, one {# файл зменены} few {# файлы змене
 msgid "{0, plural, one {# result} other {# results}}"
 msgstr "{0, plural, one {# вынік} few {# вынікі} many {# вынікаў} other {# выніку}}"
 
-#. placeholder {0}: displayInfo.count
+#. placeholder {0}: displayInfo.rest
 #. placeholder {0}: selectedIds.length
 #. placeholder {0}: unknownIds.length
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -75,6 +81,11 @@ msgstr "{0, plural, one {# вынік} few {# вынікі} many {# выніка
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "{0, plural, one {# selected} other {# selected}}"
 msgstr "{0, plural, one {# выбрана} few {# выбрана} many {# выбрана} other {# выбрана}}"
+
+#. placeholder {0}: data.ahead
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {+# ahead} other {+# ahead}}"
+msgstr "{0, plural, one {+# наперадзе} other {+# наперадзе}}"
 
 #. placeholder {0}: countDeepChildren(object.id)
 #: ../../../lib/web/src/components/entity/entity-board-card.tsx
@@ -85,11 +96,6 @@ msgstr "{0, plural, one {+# укладзены} few {+# укладзеныя} ma
 #: src/routes/_authenticated/$projectId/design.tsx
 msgid "{0} - Design"
 msgstr "{0} — Дызайн"
-
-#. placeholder {0}: data.behind
-#: src/features/requests/components/merge-status.tsx
-msgid "{0} behind"
-msgstr "{0} ззаду"
 
 #. placeholder {0}: String(name)
 #: src/routes/_authenticated/$projectId_.settings.tsx
@@ -124,10 +130,6 @@ msgstr "{count, plural, one {Экспартавана без # укладанн�
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
 msgstr "{day}, з {from} да {to}"
-
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "{entityLabel} name"
-msgstr "Назва {entityLabel}"
 
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
@@ -164,11 +166,6 @@ msgstr "{truncated, plural, one {Яшчэ # файл не паказаны} few 
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "{unreadCount, plural, one {Open menu (# unread notification)} other {Open menu (# unread notifications)}}"
 msgstr "{unreadCount, plural, one {Адкрыць меню (# непрачытанае апавяшчэнне)} few {Адкрыць меню (# непрачытаных апавяшчэнні)} many {Адкрыць меню (# непрачытаных апавяшчэнняў)} other {Адкрыць меню (# непрачытанага апавяшчэння)}}"
-
-#. placeholder {0}: data.ahead
-#: src/features/requests/components/merge-status.tsx
-msgid "+{0} ahead"
-msgstr "+{0} наперадзе"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "12 hours"
@@ -331,10 +328,6 @@ msgstr "Увесь дзень"
 msgid "All projects"
 msgstr "Усе праекты"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Allow anyone to search for {entityLabel}"
-msgstr "Дазволіць усім шукаць {entityLabel}"
-
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
 msgid "Allow anyone to search for project"
@@ -352,6 +345,11 @@ msgstr "Дазволіць запыты зліцця"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Allow sort by"
 msgstr "Дазволіць сартаваць па"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Amber"
+msgstr "Бурштынавы"
 
 #: ../../../lib/web/src/lib/api-response-interceptors.ts
 msgid "An error occurred"
@@ -494,10 +492,18 @@ msgstr "Банер абноўлены"
 msgid "Binary file not shown"
 msgstr "Двайковы файл не паказваецца"
 
-#: ../../../lib/web/src/components/member-list.tsx
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Black"
+msgstr "Чорны"
+
 #: ../../../lib/web/src/components/member-list.tsx
 msgid "Block {name}"
 msgstr "Заблакаваць {name}"
+
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Block member"
+msgstr "Заблакаваць удзельніка"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -514,6 +520,11 @@ msgstr "Заблакаваны пераход па ненадзейнай спа
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Blocks"
 msgstr "Блокі"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Blue"
+msgstr "Сіні"
 
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 msgid "Board"
@@ -659,6 +670,11 @@ msgstr "Абярыце час"
 msgid "Choose language"
 msgstr "Выберыце мову"
 
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+msgid "Class"
+msgstr "Клас"
+
 #: src/features/editor/components/design-editor.tsx
 msgid "Classes"
 msgstr "Класы"
@@ -667,16 +683,13 @@ msgstr "Класы"
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
+#: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 msgid "Clear"
 msgstr "Ачысціць"
-
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Clear all"
-msgstr "Ачысціць усё"
 
 #: ../../../lib/web/src/components/search-input.tsx
 msgid "Clear search"
@@ -693,13 +706,9 @@ msgstr "Закрыць"
 
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
+#: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Close navigation"
 msgstr "Закрыць навігацыю"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Close panel"
-msgstr "Закрыць панэль"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Close panel / cancel"
@@ -803,10 +812,6 @@ msgstr "Змесціва не знойдзена."
 #: ../../../lib/web/src/lib/query-client.ts
 msgid "Content not modified"
 msgstr "Змесціва не зменена"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Contextual information and details."
-msgstr "Кантэкстная інфармацыя і дэталі."
 
 #: ../../../lib/web/src/components/responsive-confirm-dialog.tsx
 msgid "Continue"
@@ -918,10 +923,6 @@ msgstr "Не ўдалося пацвердзіць з гэтым уліковы�
 msgid "Create"
 msgstr "Стварыць"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Create {entityLabel}"
-msgstr "Стварыць {entityLabel}"
-
 #: src/features/objects/components/create-object-dialog.tsx
 msgid "Create a new item in this project"
 msgstr "Стварыць новы элемент у гэтым праекце"
@@ -962,14 +963,15 @@ msgstr "Створана {field}"
 msgid "Creating project..."
 msgstr "Стварэнне праекта..."
 
-#: ../../../lib/web/src/components/map-view.tsx
-msgid "Current location"
-msgstr "Бягучае месца"
-
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 msgid "Custom"
 msgstr "Карыстальніцкі"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Cyan"
+msgstr "Блакітны"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Dark"
@@ -1131,10 +1133,6 @@ msgstr "Толькі дызайн"
 msgid "Design, create, edit, comment, and view"
 msgstr "Распрацоўка, стварэнне, рэдагаванне, каментаванне і прагляд"
 
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Details Panel"
-msgstr "Панэль дэталяў"
-
 #: ../../../lib/web/src/components/language-picker.tsx
 #: ../../../lib/web/src/components/timezone-select.tsx
 #: ../../../lib/web/src/components/timezone-select.tsx
@@ -1226,6 +1224,10 @@ msgstr "Чарнавік"
 #: src/features/projects/pages/project-page.tsx
 msgid "Drag columns to re-order them"
 msgstr "Перацягвайце калонкі, каб змяніць іх парадак"
+
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+msgid "Duplicated by"
+msgstr "Дублюецца"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -1379,6 +1381,10 @@ msgstr "Не ўдалося стварыць клас"
 #: src/features/editor/components/design-editor.tsx
 msgid "Failed to create field"
 msgstr "Не ўдалося стварыць поле"
+
+#: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+msgid "Failed to create item"
+msgstr "Не ўдалося стварыць элемент"
 
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 #: ../../../lib/web/src/components/share-menu.tsx
@@ -1706,6 +1712,11 @@ msgstr "З тэмы"
 msgid "Go back"
 msgstr "Назад"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Green"
+msgstr "Зялёны"
+
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Group"
 msgstr "Група"
@@ -1718,6 +1729,10 @@ msgstr "Групаваць па"
 #: ../../../lib/web/src/features/access/access-list.tsx
 msgid "Group: {0}"
 msgstr "Група: {0}"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgid "Hex code"
+msgstr "Шаснаццатковы код"
 
 #: ../../../lib/web/src/components/audit-timeline.tsx
 msgid "History"
@@ -1735,6 +1750,8 @@ msgid "Hot"
 msgstr "Папулярнае"
 
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "ID"
 msgstr "ID"
@@ -1820,6 +1837,10 @@ msgstr "Вялікі"
 msgid "Layout"
 msgstr "Разметка"
 
+#: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+msgid "Letters, numbers, hyphens, and underscores only"
+msgstr "Толькі літары, лічбы, злучкі і падкрэсліванні"
+
 #: ../../../lib/web/src/components/post-tags.tsx
 msgid "Letters, numbers, spaces, hyphens, and slashes only"
 msgstr "Толькі літары, лічбы, прабелы, злучкі і касыя рысы"
@@ -1829,6 +1850,8 @@ msgid "Light"
 msgstr "Светлая"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Links"
 msgstr "Спасылкі"
@@ -1917,6 +1940,7 @@ msgid "Members"
 msgstr "Удзельнікі"
 
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
+#: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "Menu"
 msgstr "Меню"
 
@@ -1984,9 +2008,19 @@ msgstr "Панядзелак"
 msgid "Month"
 msgstr "Месяц"
 
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "More actions"
+msgstr "Больш дзеянняў"
+
 #: ../../../lib/web/src/components/options-menu.tsx
 msgid "More options"
 msgstr "Больш параметраў"
+
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "Move to"
+msgstr "Перамясціць у"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 msgid "Moved"
@@ -2008,6 +2042,7 @@ msgstr "Мой праект"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 #: src/features/projects/components/create-project-dialog.tsx
 #: src/features/projects/pages/project-page.tsx
@@ -2191,6 +2226,7 @@ msgstr "Праглядаў няма"
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-field-editor.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
@@ -2254,10 +2290,6 @@ msgctxt "item number"
 msgid "Number"
 msgstr "Нумар"
 
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "On"
-msgstr "Укл."
-
 #: ../../../lib/web/src/features/errors/not-found-error.tsx
 msgid "Oops! Page Not Found!"
 msgstr "Вой! Старонка не знойдзена!"
@@ -2288,7 +2320,6 @@ msgstr "Адкрыць дзеянні дызайну"
 msgid "Open menu"
 msgstr "Адкрыць меню"
 
-#: ../../../lib/web/src/components/layout/top-bar.tsx
 #: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Open navigation"
 msgstr "Адкрыць навігацыю"
@@ -2323,6 +2354,11 @@ msgstr "Назва параметру"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Options"
 msgstr "Параметры"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Orange"
+msgstr "Аранжавы"
 
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Other"
@@ -2363,6 +2399,11 @@ msgstr "Шаблон (рэгулярны выраз)"
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "People"
 msgstr "Людзі"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Pink"
+msgstr "Ружовы"
 
 #: src/features/projects/pages/project-page.tsx
 msgid "Please add one or more classes to the project design."
@@ -2490,6 +2531,10 @@ msgid "Projects"
 msgstr "Праекты"
 
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
+msgid "Prompt reset to default"
+msgstr "Падказка скінута да змаўчання"
+
+#: ../../../lib/web/src/components/ai-prompts-editor.tsx
 msgid "Prompt saved"
 msgstr "Падказка захавана"
 
@@ -2545,6 +2590,11 @@ msgstr "Запіс не ўдаўся. Паспрабуйце зноў."
 msgid "Recording produced no audio"
 msgstr "Запіс не змяшчае гуку"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Red"
+msgstr "Чырвоны"
+
 #: ../../../lib/web/src/components/layout/authenticated-layout.tsx
 msgid "Redirecting to login."
 msgstr "Перанакіраванне на ўваход."
@@ -2582,20 +2632,14 @@ msgstr "Напамін"
 
 #: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/attachment-composer.tsx
+#: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/entity/add-field-dialog.tsx
 #: ../../../lib/web/src/features/access/access-list.tsx
 #: src/features/projects/components/create-project-dialog.tsx
 msgid "Remove"
 msgstr "Выдаліць"
 
-#. placeholder {0}: filter.label
-#: ../../../lib/web/src/components/filter-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Remove {0} filter"
-msgstr "Выдаліць фільтр {0}"
-
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2636,6 +2680,10 @@ msgstr "Выдаліць элемент"
 msgid "Remove link"
 msgstr "Выдаліць спасылку"
 
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Remove member"
+msgstr "Выдаліць удзельніка"
+
 #: src/routes/_authenticated/$projectId_.settings.tsx
 msgid "Removing access..."
 msgstr "Выдаленне доступу..."
@@ -2672,10 +2720,11 @@ msgstr "Замена..."
 
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply"
 msgstr "Адказаць"
 
-#. placeholder {0}: comment.name || comment.author
+#. placeholder {0}: comment.name
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply to {0}"
 msgstr "Адказаць {0}"
@@ -2738,12 +2787,9 @@ msgid "RSS access revoked"
 msgstr "Доступ RSS адкліканы"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: ../../../lib/web/src/components/options-menu.tsx
 msgid "RSS feed"
 msgstr "RSS-стужка"
-
-#: ../../../lib/web/src/components/options-menu.tsx
-msgid "RSS URL copied to clipboard"
-msgstr "URL RSS скапіраваны ў буфер абмену"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Saturday"
@@ -2767,7 +2813,6 @@ msgstr "Захаванне..."
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 #: ../../../lib/web/src/components/header-search.tsx
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2963,6 +3008,11 @@ msgstr "Выхад..."
 msgid "Single line of text only"
 msgstr "Толькі адзін радок тэксту"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Slate"
+msgstr "Шыферна-шэры"
+
 #: ../../../lib/web/src/lib/preference-utils.ts
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Small"
@@ -3071,6 +3121,11 @@ msgstr "Тэгі"
 #: src/features/requests/components/request-panel.tsx
 msgid "Target"
 msgstr "Мэта"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Teal"
+msgstr "Сіне-зялёны"
 
 #: ../../../lib/web/src/components/calendar/status.ts
 msgctxt "event status"
@@ -3194,13 +3249,6 @@ msgstr "Куды"
 msgid "Toggle section"
 msgstr "Пераключыць раздзел"
 
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-msgid "Toggle sidebar"
-msgstr "Пераключыць бакавую панэль"
-
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Toggle view options"
 msgstr "Пераключыць параметры выгляду"
@@ -3287,9 +3335,10 @@ msgstr "Злучаныя Штаты"
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
-#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
-#: ../../../lib/web/src/components/tree-row.tsx
+#: ../../../lib/web/src/components/entity/entity-queries.ts
+#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-table-header.tsx
 #: ../../../lib/web/src/features/accounts/types.ts
@@ -3421,6 +3470,11 @@ msgstr "Параметры выгляду"
 msgid "Views"
 msgstr "Выгляды"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Violet"
+msgstr "Фіялетавы"
+
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Voice recording is not supported in this browser"
 msgstr "Запіс голасу не падтрымліваецца ў гэтым браўзеры"
@@ -3431,7 +3485,6 @@ msgid "Watch"
 msgstr "Сачыць"
 
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 msgid "Watched"
 msgstr "Праглядзена"
 
@@ -3451,6 +3504,11 @@ msgstr "Мы адправілі код пацвярджэння на <0>{0}</0>.
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Wednesday"
 msgstr "Серада"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "White"
+msgstr "Белы"
 
 #: ../../../lib/web/src/components/calendar/date-header.tsx
 msgid "Year"

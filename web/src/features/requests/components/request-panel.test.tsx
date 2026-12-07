@@ -145,8 +145,34 @@ describe('RequestPanel target seeding', () => {
   })
 })
 
+// A member who does not hold the request's repository does not list it, so
+// the request's own copy of its name says what it names.
+describe('RequestPanel repository name', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+    vi.mocked(projectsApi.getRepositoryBranches).mockResolvedValue({
+      data: { branches: [] },
+    } as never)
+    vi.mocked(projectsApi.listRepositories).mockResolvedValue({
+      data: { repositories: [] },
+    } as never)
+  })
+
+  it('names a repository the viewer does not hold from the request', async () => {
+    render(
+      panel(
+        [request({ repository: 'theirs', name: 'Their repository' })],
+        true
+      )
+    )
+    fireEvent.click(await screen.findByText('A merge request'))
+    expect(await screen.findByText('Their repository')).toBeInTheDocument()
+  })
+})
+
 // The merge names its request, and the server records it merged in the same
-// call; only an answer that does not say so leaves the client to record it.
+// call; the client never records it itself.
 describe('RequestPanel merging', () => {
   const ready = request({ source: 'feature', target: 'trunk' })
 
@@ -188,19 +214,15 @@ describe('RequestPanel merging', () => {
     expect(projectsApi.updateRequest).not.toHaveBeenCalled()
   })
 
-  it('records it with a second call when the answer does not say it did', async () => {
+  it('never sets the status itself, even when the answer does not say it recorded it', async () => {
     vi.mocked(projectsApi.merge).mockResolvedValue({
       data: { success: true, commit: 'c', message: 'm' },
     })
     render(panel([ready]))
     await merge()
-    await waitFor(() =>
-      expect(projectsApi.updateRequest).toHaveBeenCalledWith(
-        'project1',
-        'object1',
-        'request1',
-        { status: 'merged' }
-      )
-    )
+    await screen.findByText('Merged successfully')
+    // A status update naming "merged" is one the server refuses: only the
+    // merge records it.
+    expect(projectsApi.updateRequest).not.toHaveBeenCalled()
   })
 })

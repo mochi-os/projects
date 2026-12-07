@@ -58,6 +58,18 @@ describe('DiffStats', () => {
     expect(screen.queryByText(/diff truncated/)).not.toBeInTheDocument()
   })
 
+  it('writes the line counts in the user number format', async () => {
+    const added = Array.from({ length: 1234 }, (_, i) => `+line ${i}`)
+    vi.mocked(projectsApi.getDiff).mockResolvedValue({
+      data: makeDiff([{ path: 'a.ts', lines: added }]),
+    } as never)
+    render(<DiffStats repositoryId='repo1' base='main' head='feature' />)
+    // The total and the file's own count, each grouped as the locale groups
+    // digits: a raw 1234 is how no locale writes it.
+    expect(await screen.findByText('1,234')).toBeInTheDocument()
+    expect(screen.getByText('+1,234')).toBeInTheDocument()
+  })
+
   it('renders the reason a diff could not be made', async () => {
     // The action answers an error status with the reason, which is shown in
     // place of the generic failure.

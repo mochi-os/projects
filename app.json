@@ -16,7 +16,7 @@
 	"require": {"version": {"minimum": "2.0.19"}},
 
 	"database": {
-		"schema": 15,
+		"schema": 16,
 		"file": "projects.db",
 		"create": {"function": "database_create"},
 		"upgrade": {"function": "database_upgrade"},
@@ -66,7 +66,6 @@
 		":project/-/objects/:object/delete": {"function": "action_object_delete"},
 		":project/-/objects/:object/move": {"function": "action_object_move"},
 
-		":project/-/objects/:object/values": {"function": "action_values_set"},
 		":project/-/objects/:object/values/:field": {"function": "action_value_set"},
 
 		":project/-/objects/:object/links": {"function": "action_link_list", "read": true},
@@ -108,18 +107,15 @@
 		":project/-/data/export/warm": {"function": "action_data_export_warm"},
 		":project/-/data/import": {"function": "action_data_import"},
 
-		":project/-/views": {"function": "action_view_list", "read": true},
 		":project/-/views/create": {"function": "action_view_create"},
 		":project/-/views/reorder": {"function": "action_view_reorder"},
 		":project/-/views/:view/update": {"function": "action_view_update"},
 		":project/-/views/:view/delete": {"function": "action_view_delete"},
 
-		":project/-/classes": {"function": "action_class_list", "read": true},
 		":project/-/classes/create": {"function": "action_class_create"},
 		":project/-/classes/:class/update": {"function": "action_class_update"},
 		":project/-/classes/:class/delete": {"function": "action_class_delete"},
 
-		":project/-/classes/:class/hierarchy": {"function": "action_hierarchy_get", "read": true},
 		":project/-/classes/:class/hierarchy/set": {"function": "action_hierarchy_set"},
 
 		":project/-/classes/:class/fields": {"function": "action_field_list", "read": true},
@@ -128,7 +124,6 @@
 		":project/-/classes/:class/fields/:field/update": {"function": "action_field_update"},
 		":project/-/classes/:class/fields/:field/delete": {"function": "action_field_delete"},
 
-		":project/-/classes/:class/fields/:field/options": {"function": "action_option_list", "read": true},
 		":project/-/classes/:class/fields/:field/options/create": {"function": "action_option_create"},
 		":project/-/classes/:class/fields/:field/options/reorder": {"function": "action_option_reorder"},
 		":project/-/classes/:class/fields/:field/options/:option/update": {"function": "action_option_update"},
@@ -175,7 +170,6 @@
 		"activity/log": {"function": "event_activity_log"},
 		"attachment/fetch": {"function": "event_attachment_fetch"},
 		"attachment/push": {"function": "event_attachment_push"},
-		"attachment/submit": {"function": "event_attachment_submit"},
 		"attachment/add": {"function": "event_attachment_add"},
 		"attachment/remove": {"function": "event_attachment_remove"},
 		"comment/submit": {"function": "event_comment_submit"},

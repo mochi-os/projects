@@ -83,6 +83,8 @@ export interface RequestData {
   draft: number
   created: number
   updated: number
+  /** The repository's name, as the server of whoever chose it knew it. */
+  name?: string
 }
 
 interface Repository {

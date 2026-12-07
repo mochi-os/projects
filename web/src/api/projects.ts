@@ -10,7 +10,6 @@ import type {
   Project,
   ProjectDetails,
   ProjectTemplate,
-  ProjectClass,
   ObjectLink,
   RequestData,
   RepositoryListResponse,
@@ -94,12 +93,6 @@ const projectsApi = {
 
   // ============= Class Methods (project classes carry `requests`) =============
 
-  listClasses: async (
-    projectId: string
-  ): Promise<{ data: { classes: ProjectClass[] } }> => {
-    return projectsRequest.get(endpoints.projects.classes(projectId))
-  },
-
   createClass: async (
     projectId: string,
     data: CreateClassRequest
@@ -122,14 +115,6 @@ const projectsApi = {
   },
 
   // ============= Request Methods =============
-
-  // List requests for an object
-  listRequests: async (
-    projectId: string,
-    objectId: string
-  ): Promise<{ data: { requests: RequestData[] } }> => {
-    return projectsRequest.get(endpoints.projects.requests(projectId, objectId))
-  },
 
   // Create a request
   createRequest: async (

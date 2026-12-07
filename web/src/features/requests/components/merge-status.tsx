@@ -4,6 +4,7 @@
 // This file is part of Mochi, licensed under the GNU AGPL v3 with the
 // Mochi Application Interface Exception - see license.txt and license-exception.md.
 import { useQuery } from '@tanstack/react-query'
+import { plural } from '@lingui/core/macro'
 import { Trans, useLingui } from '@lingui/react/macro'
 import { cn, getErrorMessage } from '@mochi/web'
 import { CheckCircle2, XCircle, AlertCircle, Loader2 } from 'lucide-react'
@@ -88,8 +89,10 @@ export function MergeStatus({
         {(data.ahead > 0 || data.behind > 0) && (
           <span className='text-muted-foreground text-xs'>
             {[
-              data.ahead > 0 && t`+${data.ahead} ahead`,
-              data.behind > 0 && t`${data.behind} behind`,
+              data.ahead > 0 &&
+                plural(data.ahead, { one: '+# ahead', other: '+# ahead' }),
+              data.behind > 0 &&
+                plural(data.behind, { one: '# behind', other: '# behind' }),
             ]
               .filter(Boolean)
               .join(', ')}

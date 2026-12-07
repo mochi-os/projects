@@ -364,6 +364,7 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
       sort,
       direction,
       classes,
+      show,
     }: {
       name: string
       viewtype: string
@@ -374,6 +375,7 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
       sort?: string
       direction?: 'asc' | 'desc'
       classes?: string
+      show?: string
     }) =>
       projectsApi.createView(projectId, {
         name,
@@ -385,6 +387,7 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
         sort,
         direction,
         classes,
+        show,
       }),
     onSuccess: invalidateProject,
     onError: (error) => {
@@ -417,6 +420,7 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
         if (updates.sort !== undefined) payload.sort = updates.sort
         if (updates.direction !== undefined)
           payload.direction = updates.direction
+        if (updates.show !== undefined) payload.show = updates.show
       }
       if (types !== undefined)
         payload.classes =
@@ -700,7 +704,8 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
           sort,
           direction,
           selectedClasses,
-          border
+          border,
+          show
         ) => {
           await createViewMutation.mutateAsync({
             name,
@@ -715,6 +720,7 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
               selectedClasses.length === project.classes.length
                 ? ''
                 : selectedClasses.join(','),
+            show: show.join(',') || undefined,
           })
         }}
       />

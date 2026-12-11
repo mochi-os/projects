@@ -47,9 +47,15 @@ msgstr "(ti)"
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
+#: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-tree-view.tsx
 msgid "[not set]"
 msgstr "[non establecido]"
+
+#. placeholder {0}: data.behind
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {# behind} other {# behind}}"
+msgstr "{0, plural, one {# atrás} other {# atrás}}"
 
 #. placeholder {0}: conflicts.length
 #: src/features/requests/components/conflict-list.tsx
@@ -67,7 +73,7 @@ msgstr "{0, plural, one {# ficheiro cambiado} other {# ficheiros cambiados}}"
 msgid "{0, plural, one {# result} other {# results}}"
 msgstr "{0, plural, one {# resultado} other {# resultados}}"
 
-#. placeholder {0}: displayInfo.count
+#. placeholder {0}: displayInfo.rest
 #. placeholder {0}: selectedIds.length
 #. placeholder {0}: unknownIds.length
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -75,6 +81,11 @@ msgstr "{0, plural, one {# resultado} other {# resultados}}"
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "{0, plural, one {# selected} other {# selected}}"
 msgstr "{0, plural, one {# seleccionado} other {# seleccionados}}"
+
+#. placeholder {0}: data.ahead
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {+# ahead} other {+# ahead}}"
+msgstr "{0, plural, one {+# por diante} other {+# por diante}}"
 
 #. placeholder {0}: countDeepChildren(object.id)
 #: ../../../lib/web/src/components/entity/entity-board-card.tsx
@@ -85,11 +96,6 @@ msgstr "{0, plural, one {+# aniñado} other {+# aniñados}}"
 #: src/routes/_authenticated/$projectId/design.tsx
 msgid "{0} - Design"
 msgstr "{0} - Deseño"
-
-#. placeholder {0}: data.behind
-#: src/features/requests/components/merge-status.tsx
-msgid "{0} behind"
-msgstr "{0} atrás"
 
 #. placeholder {0}: String(name)
 #: src/routes/_authenticated/$projectId_.settings.tsx
@@ -112,14 +118,18 @@ msgstr "{count, plural, one {#min} other {#min}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#sem} other {#sem}}"
 
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
+msgstr "{count, plural, one {Copiado sen # anexo} other {Copiado sen # anexos}}"
+
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
+msgstr "{count, plural, one {Exportado sen # anexo} other {Exportado sen # anexos}}"
+
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
 msgstr "{day}, de {from} a {to}"
-
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "{entityLabel} name"
-msgstr "Nome de {entityLabel}"
 
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
@@ -156,11 +166,6 @@ msgstr "{truncated, plural, one {# ficheiro máis non mostrado} other {# ficheir
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "{unreadCount, plural, one {Open menu (# unread notification)} other {Open menu (# unread notifications)}}"
 msgstr "{unreadCount, plural, one {Abrir menú (# notificación sen ler)} other {Abrir menú (# notificacións sen ler)}}"
-
-#. placeholder {0}: data.ahead
-#: src/features/requests/components/merge-status.tsx
-msgid "+{0} ahead"
-msgstr "+{0} por diante"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "12 hours"
@@ -260,7 +265,7 @@ msgstr "Engadir elemento da lista"
 msgid "Add class"
 msgstr "Engadir clase"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Add column"
 msgstr "Engadir columna"
 
@@ -323,14 +328,15 @@ msgstr "Todo o día"
 msgid "All projects"
 msgstr "Todos os proxectos"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Allow anyone to search for {entityLabel}"
-msgstr "Permitir que calquera busque {entityLabel}"
+#: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to search for project"
+msgstr "Permitir que calquera busque o proxecto"
 
 #: src/features/projects/components/create-project-dialog.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-msgid "Allow anyone to view and comment on project"
-msgstr "Permitir que calquera vexa e comente o proxecto"
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to view project"
+msgstr "Permitir que calquera vexa o proxecto"
 
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "Allow merge requests"
@@ -339,6 +345,11 @@ msgstr "Permitir solicitudes de fusión"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Allow sort by"
 msgstr "Permitir ordenar por"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Amber"
+msgstr "Ámbar"
 
 #: ../../../lib/web/src/lib/api-response-interceptors.ts
 msgid "An error occurred"
@@ -371,7 +382,7 @@ msgstr "Todo o subscrito a este fío deixará de recibilo. Despois podes copiar 
 msgid "Are you sure you want to delete \"{0}\"?"
 msgstr "Seguro que queres eliminar \"{0}\"?"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Are you sure you want to delete \"{title}\" and the {count, plural, one {# item} other {# items}} under it? This action cannot be undone."
 msgstr "Seguro que queres eliminar \"{title}\" e {count, plural, one {# elemento} other {# elementos}} que ten debaixo? Esta acción non se pode desfacer."
 
@@ -481,10 +492,18 @@ msgstr "Banner actualizado"
 msgid "Binary file not shown"
 msgstr "O ficheiro binario non se mostra"
 
-#: ../../../lib/web/src/components/member-list.tsx
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Black"
+msgstr "Negro"
+
 #: ../../../lib/web/src/components/member-list.tsx
 msgid "Block {name}"
 msgstr "Bloquear a {name}"
+
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Block member"
+msgstr "Bloquear o membro"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -501,6 +520,11 @@ msgstr "Navegación bloqueada a unha ligazón non fiable"
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Blocks"
 msgstr "Bloques"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Blue"
+msgstr "Azul"
 
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 msgid "Board"
@@ -553,9 +577,9 @@ msgstr "Pode ser fillo de"
 #: ../../../lib/web/src/features/accounts/account-add.tsx
 #: ../../../lib/web/src/features/accounts/account-verify.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -646,6 +670,11 @@ msgstr "Escoller unha hora"
 msgid "Choose language"
 msgstr "Escoller idioma"
 
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+msgid "Class"
+msgstr "Clase"
+
 #: src/features/editor/components/design-editor.tsx
 msgid "Classes"
 msgstr "Clases"
@@ -654,16 +683,13 @@ msgstr "Clases"
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
+#: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 msgid "Clear"
 msgstr "Borrar"
-
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Clear all"
-msgstr "Borrar todo"
 
 #: ../../../lib/web/src/components/search-input.tsx
 msgid "Clear search"
@@ -680,13 +706,9 @@ msgstr "Pechar"
 
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
+#: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Close navigation"
 msgstr "Pechar navegación"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Close panel"
-msgstr "Pechar o panel"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Close panel / cancel"
@@ -791,10 +813,6 @@ msgstr "Non se atopou o contido."
 msgid "Content not modified"
 msgstr "Contido non modificado"
 
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Contextual information and details."
-msgstr "Información contextual e detalles."
-
 #: ../../../lib/web/src/components/responsive-confirm-dialog.tsx
 msgid "Continue"
 msgstr "Continuar"
@@ -829,25 +847,25 @@ msgstr "Copiado ao portapapeis"
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/ui/copy-button.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy"
 msgstr "Copiar"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/lib/share-labels.ts
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Copy link"
 msgstr "Copiar ligazón"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy of {name}"
 msgstr "Copia de {name}"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy project"
 msgstr "Copiar proxecto"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copying project..."
 msgstr "Copiando o proxecto..."
 
@@ -877,7 +895,7 @@ msgstr "Non se puido cargar o diff"
 msgid "Could not load this document. Please try again later."
 msgstr "Non se puido cargar este documento. Téntao máis tarde."
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Could not remove the unfinished copy"
 msgstr "Non se puido eliminar a copia sen rematar"
 
@@ -904,10 +922,6 @@ msgstr "Non se puido verificar con esa conta. Téntao de novo."
 #: ../../../lib/web/src/components/entity/entity-tree-view.tsx
 msgid "Create"
 msgstr "Crear"
-
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Create {entityLabel}"
-msgstr "Crear {entityLabel}"
 
 #: src/features/objects/components/create-object-dialog.tsx
 msgid "Create a new item in this project"
@@ -949,14 +963,15 @@ msgstr "{field} creado"
 msgid "Creating project..."
 msgstr "Creando o proxecto..."
 
-#: ../../../lib/web/src/components/map-view.tsx
-msgid "Current location"
-msgstr "Localización actual"
-
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 msgid "Custom"
 msgstr "Personalizado"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Cyan"
+msgstr "Ciano"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Dark"
@@ -1099,9 +1114,9 @@ msgstr "Descendente"
 msgid "Description"
 msgstr "Descrición"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Design"
 msgstr "Deseño"
 
@@ -1110,17 +1125,13 @@ msgstr "Deseño"
 msgid "Design imported"
 msgstr "Deseño importado"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Design only"
 msgstr "Só o deseño"
 
 #: src/routes/_authenticated/$projectId_.settings.tsx
 msgid "Design, create, edit, comment, and view"
 msgstr "Deseñar, crear, editar, comentar e ver"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Details Panel"
-msgstr "Panel de detalles"
 
 #: ../../../lib/web/src/components/language-picker.tsx
 #: ../../../lib/web/src/components/timezone-select.tsx
@@ -1163,7 +1174,7 @@ msgstr "Desconectado"
 msgid "Dismiss"
 msgstr "Descartar"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Dismiss board hint"
 msgstr "Descartar suxestión do taboleiro"
 
@@ -1181,7 +1192,7 @@ msgstr "Non coincide co patrón requirido"
 msgid "Done"
 msgstr "Feito"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Double click on a column to add content"
 msgstr "Fai dobre clic nunha columna para engadir contido"
 
@@ -1200,8 +1211,8 @@ msgstr "Descargar copia de seguridade primeiro"
 msgid "Download failed"
 msgstr "Fallou a descarga"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Downloaded {filename}"
 msgstr "Descargado {filename}"
 
@@ -1210,9 +1221,13 @@ msgstr "Descargado {filename}"
 msgid "Draft"
 msgstr "Borrador"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Drag columns to re-order them"
 msgstr "Arrastra as columnas para reordenalas"
+
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+msgid "Duplicated by"
+msgstr "Duplicado por"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -1295,7 +1310,7 @@ msgstr "Erro"
 msgid "Every minute"
 msgstr "Cada minuto"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Everything"
 msgstr "Todo"
 
@@ -1318,7 +1333,7 @@ msgstr "Expandir todo"
 msgid "Expand sidebar"
 msgstr "Expandir barra lateral"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Export data"
 msgstr "Exportar datos"
 
@@ -1338,7 +1353,7 @@ msgstr "Extra grande"
 msgid "Failed to add account"
 msgstr "Non se puido engadir a conta"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to add column"
 msgstr "Non se puido engadir a columna"
 
@@ -1353,8 +1368,8 @@ msgstr "Non se puido comprobar o estado da fusión"
 msgid "Failed to copy"
 msgstr "Non se puido copiar"
 
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to copy project"
 msgstr "Non se puido copiar o proxecto"
 
@@ -1367,7 +1382,12 @@ msgstr "Non se puido crear a clase"
 msgid "Failed to create field"
 msgstr "Non se puido crear o campo"
 
+#: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+msgid "Failed to create item"
+msgstr "Non se puido crear o elemento"
+
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
+#: ../../../lib/web/src/components/share-menu.tsx
 #: ../../../lib/web/src/components/share-menu.tsx
 msgid "Failed to create link"
 msgstr "Non se puido crear a ligazón"
@@ -1401,7 +1421,7 @@ msgstr "Non se puido eliminar o anexo"
 msgid "Failed to delete class"
 msgstr "Non se puido eliminar a clase"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to delete column"
 msgstr "Non se puido eliminar a columna"
 
@@ -1433,7 +1453,7 @@ msgstr "Non se puido eliminar o proxecto"
 msgid "Failed to delete view"
 msgstr "Non se puido eliminar a vista"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to export data"
 msgstr "Non se puideron exportar os datos"
 
@@ -1512,7 +1532,7 @@ msgid "Failed to merge"
 msgstr "Non se puido fusionar"
 
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to move"
 msgstr "Non se puido mover"
 
@@ -1520,7 +1540,7 @@ msgstr "Non se puido mover"
 msgid "Failed to post comment"
 msgstr "Non se puido publicar o comentario"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to re-order columns"
 msgstr "Non se puideron reordenar as columnas"
 
@@ -1533,7 +1553,7 @@ msgstr "Non se puido ler o ficheiro"
 msgid "Failed to remove access"
 msgstr "Non se puido eliminar o acceso"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to rename column"
 msgstr "Non se puido renomear a columna"
 
@@ -1575,8 +1595,8 @@ msgstr "Non se puido establecer o nivel de acceso"
 msgid "Failed to subscribe"
 msgstr "Non se puido subscribir"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Failed to unsubscribe"
 msgstr "Non se puido anular a subscrición"
 
@@ -1692,6 +1712,11 @@ msgstr "Do tema"
 msgid "Go back"
 msgstr "Volver"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Green"
+msgstr "Verde"
+
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Group"
 msgstr "Grupo"
@@ -1704,6 +1729,10 @@ msgstr "Agrupar por"
 #: ../../../lib/web/src/features/access/access-list.tsx
 msgid "Group: {0}"
 msgstr "Grupo: {0}"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgid "Hex code"
+msgstr "Código hexadecimal"
 
 #: ../../../lib/web/src/components/audit-timeline.tsx
 msgid "History"
@@ -1721,6 +1750,8 @@ msgid "Hot"
 msgstr "Popular"
 
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "ID"
 msgstr "ID"
@@ -1806,6 +1837,10 @@ msgstr "Grande"
 msgid "Layout"
 msgstr "Deseño"
 
+#: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+msgid "Letters, numbers, hyphens, and underscores only"
+msgstr "Só letras, números, guións e guións baixos"
+
 #: ../../../lib/web/src/components/post-tags.tsx
 msgid "Letters, numbers, spaces, hyphens, and slashes only"
 msgstr "Só letras, números, espazos, guións e barras"
@@ -1815,6 +1850,8 @@ msgid "Light"
 msgstr "Claro"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Links"
 msgstr "Ligazóns"
@@ -1852,7 +1889,7 @@ msgid "Loading templates..."
 msgstr "Cargando modelos..."
 
 #: ../../../lib/web/src/features/document/document-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Loading..."
 msgstr "Cargando..."
 
@@ -1903,6 +1940,7 @@ msgid "Members"
 msgstr "Membros"
 
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
+#: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "Menu"
 msgstr "Menú"
 
@@ -1922,7 +1960,7 @@ msgstr "Commit de fusión"
 msgid "Merge requests"
 msgstr "Solicitudes de fusión"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Merge requests ({requestCount})"
 msgstr "Solicitudes de fusión ({requestCount})"
 
@@ -1970,9 +2008,19 @@ msgstr "Luns"
 msgid "Month"
 msgstr "Mes"
 
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "More actions"
+msgstr "Máis accións"
+
 #: ../../../lib/web/src/components/options-menu.tsx
 msgid "More options"
 msgstr "Máis opcións"
+
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "Move to"
+msgstr "Mover a"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 msgid "Moved"
@@ -1994,17 +2042,18 @@ msgstr "O meu proxecto"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name"
 msgstr "Nome"
 
 #: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name cannot contain < or > characters"
 msgstr "O nome non pode conter os caracteres < ou >"
 
@@ -2015,8 +2064,8 @@ msgstr "O nome é obrigatorio"
 
 #: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name must be 1000 characters or less"
 msgstr "O nome debe ter 1000 caracteres ou menos"
 
@@ -2026,8 +2075,8 @@ msgid "Network error"
 msgstr "Erro de rede"
 
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "New"
 msgstr "Novo"
 
@@ -2036,7 +2085,7 @@ msgctxt "sort order"
 msgid "New"
 msgstr "Máis recentes"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "New {className}"
 msgstr "Novo {className}"
 
@@ -2149,10 +2198,6 @@ msgstr "Non hai repositorios dispoñibles"
 msgid "No results found"
 msgstr "Non se atoparon resultados"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "No results found."
-msgstr "Non se atoparon resultados."
-
 #: ../../../lib/web/src/components/timezone-select.tsx
 msgid "No time zone found."
 msgstr "Non se atopou ningún fuso horario."
@@ -2177,6 +2222,7 @@ msgstr "Sen visualizacións"
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-field-editor.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
@@ -2240,10 +2286,6 @@ msgctxt "item number"
 msgid "Number"
 msgstr "Número"
 
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "On"
-msgstr "Activado"
-
 #: ../../../lib/web/src/features/errors/not-found-error.tsx
 msgid "Oops! Page Not Found!"
 msgstr "Vaites! Páxina non atopada!"
@@ -2275,7 +2317,6 @@ msgid "Open menu"
 msgstr "Abrir menú"
 
 #: ../../../lib/web/src/components/layout/top-bar.tsx
-#: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Open navigation"
 msgstr "Abrir navegación"
 
@@ -2283,7 +2324,7 @@ msgstr "Abrir navegación"
 msgid "Open option actions"
 msgstr "Abrir accións da opción"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Open page actions"
 msgstr "Abrir accións da páxina"
 
@@ -2309,6 +2350,11 @@ msgstr "Nome da opción"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Options"
 msgstr "Opcións"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Orange"
+msgstr "Laranxa"
 
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Other"
@@ -2350,7 +2396,12 @@ msgstr "Patrón (regex)"
 msgid "People"
 msgstr "Persoas"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Pink"
+msgstr "Rosa"
+
+#: src/features/projects/pages/project-page.tsx
 msgid "Please add one or more classes to the project design."
 msgstr "Engade unha ou máis clases ao deseño do proxecto."
 
@@ -2437,7 +2488,7 @@ msgstr "Proxecto"
 msgid "Project actions"
 msgstr "Accións do proxecto"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Project copied"
 msgstr "Proxecto copiado"
 
@@ -2449,8 +2500,8 @@ msgstr "Proxecto creado"
 msgid "Project deleted"
 msgstr "Proxecto eliminado"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Project name is required"
 msgstr "O nome do proxecto é obrigatorio"
 
@@ -2476,6 +2527,10 @@ msgid "Projects"
 msgstr "Proxectos"
 
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
+msgid "Prompt reset to default"
+msgstr "Indicación restablecida ao valor por defecto"
+
+#: ../../../lib/web/src/components/ai-prompts-editor.tsx
 msgid "Prompt saved"
 msgstr "Indicación gardada"
 
@@ -2495,7 +2550,7 @@ msgstr "Elevada"
 msgid "Re-link your accounts on this server"
 msgstr "Volve a vincular as túas contas neste servidor"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Re-order columns"
 msgstr "Reordenar columnas"
 
@@ -2530,6 +2585,11 @@ msgstr "A gravación fallou. Téntao de novo."
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Recording produced no audio"
 msgstr "A gravación non produciu audio"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Red"
+msgstr "Vermello"
 
 #: ../../../lib/web/src/components/layout/authenticated-layout.tsx
 msgid "Redirecting to login."
@@ -2568,20 +2628,14 @@ msgstr "Recordatorio"
 
 #: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/attachment-composer.tsx
+#: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/entity/add-field-dialog.tsx
 #: ../../../lib/web/src/features/access/access-list.tsx
 #: src/features/projects/components/create-project-dialog.tsx
 msgid "Remove"
 msgstr "Eliminar"
 
-#. placeholder {0}: filter.label
-#: ../../../lib/web/src/components/filter-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Remove {0} filter"
-msgstr "Eliminar filtro {0}"
-
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2622,6 +2676,10 @@ msgstr "Eliminar elemento"
 msgid "Remove link"
 msgstr "Quitar a ligazón"
 
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Remove member"
+msgstr "Eliminar membro"
+
 #: src/routes/_authenticated/$projectId_.settings.tsx
 msgid "Removing access..."
 msgstr "Eliminando o acceso..."
@@ -2658,10 +2716,11 @@ msgstr "Substituíndo..."
 
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply"
 msgstr "Responder"
 
-#. placeholder {0}: comment.name || comment.author
+#. placeholder {0}: comment.name
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply to {0}"
 msgstr "Responder a {0}"
@@ -2728,12 +2787,9 @@ msgid "RSS access revoked"
 msgstr "Acceso RSS revogado"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: ../../../lib/web/src/components/options-menu.tsx
 msgid "RSS feed"
 msgstr "Feed RSS"
-
-#: ../../../lib/web/src/components/options-menu.tsx
-msgid "RSS URL copied to clipboard"
-msgstr "URL RSS copiada ao portapapeis"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Saturday"
@@ -2746,7 +2802,7 @@ msgstr "Sábado"
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/ui/editable-field-row.tsx
 #: ../../../lib/web/src/components/ui/secret-field.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Save"
 msgstr "Gardar"
 
@@ -2757,12 +2813,10 @@ msgstr "Gardando..."
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 #: ../../../lib/web/src/components/header-search.tsx
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/search-entity-page.tsx
-#: ../../../lib/web/src/components/search.tsx
 msgid "Search"
 msgstr "Buscar"
 
@@ -2904,8 +2958,8 @@ msgstr "Establecendo o acceso..."
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 #: ../../../lib/web/src/components/options-menu.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Settings"
 msgstr "Configuración"
 
@@ -2952,6 +3006,11 @@ msgstr "Pechando sesión..."
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Single line of text only"
 msgstr "Só unha liña de texto"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Slate"
+msgstr "Lousa"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 #: ../../../lib/web/src/lib/preference-utils.ts
@@ -3062,6 +3121,11 @@ msgstr "Etiquetas"
 msgid "Target"
 msgstr "Obxectivo"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Teal"
+msgstr "Verde azulado"
+
 #: ../../../lib/web/src/components/calendar/status.ts
 msgctxt "event status"
 msgid "Tentative"
@@ -3097,7 +3161,7 @@ msgstr "A cámara xa está en uso"
 msgid "The camera request was not answered"
 msgstr "A solicitude de cámara non recibiu resposta"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "The copy may be incomplete. Check it before you use it."
 msgstr "É posible que a copia estea incompleta. Revísaa antes de usala."
 
@@ -3151,7 +3215,7 @@ msgid "This will permanently delete \"{projectName}\" and all its objects, comme
 msgstr "Isto eliminará permanentemente \"{projectName}\" e todos os seus obxectos, comentarios e anexos. Esta acción non se pode desfacer."
 
 #. placeholder {0}: project.project.name
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "This will remove \"{0}\" from your sidebar and stop updates for this project."
 msgstr "Isto eliminará \"{0}\" da túa barra lateral e detén as actualizacións deste proxecto."
 
@@ -3183,13 +3247,6 @@ msgstr "A"
 #: ../../../lib/web/src/components/layout/nav-group.tsx
 msgid "Toggle section"
 msgstr "Alternar a sección"
-
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-msgid "Toggle sidebar"
-msgstr "Alternar a barra lateral"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Toggle view options"
@@ -3234,10 +3291,6 @@ msgstr "Martes"
 msgid "Type"
 msgstr "Tipo"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "Type a command or search"
-msgstr "Escribe un comando ou busca"
-
 #: ../../../lib/web/src/components/game/game-chat-input.tsx
 msgid "Type a message"
 msgstr "Escribe unha mensaxe"
@@ -3277,9 +3330,10 @@ msgstr "Estados Unidos"
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
-#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
-#: ../../../lib/web/src/components/tree-row.tsx
+#: ../../../lib/web/src/components/entity/entity-queries.ts
+#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-table-header.tsx
 #: ../../../lib/web/src/features/accounts/types.ts
@@ -3287,22 +3341,22 @@ msgid "Unknown"
 msgstr "Descoñecido"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribe"
 msgstr "Anular subscrición"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Unsubscribe from project?"
 msgstr "Anular a subscrición ao proxecto?"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribed"
 msgstr "Subscrición anulada"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribing..."
 msgstr "Anulando a subscrición..."
 
@@ -3403,13 +3457,18 @@ msgstr "Controis de vista"
 msgid "View only"
 msgstr "Só ver"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "View options"
 msgstr "Opcións de vista"
 
 #: src/features/editor/components/design-editor.tsx
 msgid "Views"
 msgstr "Vistas"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Violet"
+msgstr "Violeta"
 
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Voice recording is not supported in this browser"
@@ -3421,7 +3480,6 @@ msgid "Watch"
 msgstr "Vixiar"
 
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 msgid "Watched"
 msgstr "Vixiado"
 
@@ -3441,6 +3499,11 @@ msgstr "Enviamos un código de verificación a <0>{0}</0>. Introduce o código a
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Wednesday"
 msgstr "Mércores"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "White"
+msgstr "Branco"
 
 #: ../../../lib/web/src/components/calendar/date-header.tsx
 msgid "Year"

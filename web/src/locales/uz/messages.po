@@ -47,9 +47,15 @@ msgstr "(siz)"
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-board-container.tsx
+#: ../../../lib/web/src/components/entity/entity-board-container.tsx
 #: ../../../lib/web/src/components/entity/entity-tree-view.tsx
 msgid "[not set]"
 msgstr "[oʻrnatilmagan]"
+
+#. placeholder {0}: data.behind
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {# behind} other {# behind}}"
+msgstr "{0, plural, one {# ortda} other {# ortda}}"
 
 #. placeholder {0}: conflicts.length
 #: src/features/requests/components/conflict-list.tsx
@@ -67,7 +73,7 @@ msgstr "{0, plural, one {# fayl o'zgartirildi} other {# fayl o'zgartirildi}}"
 msgid "{0, plural, one {# result} other {# results}}"
 msgstr "{0, plural, one {# natija} other {# natijalar}}"
 
-#. placeholder {0}: displayInfo.count
+#. placeholder {0}: displayInfo.rest
 #. placeholder {0}: selectedIds.length
 #. placeholder {0}: unknownIds.length
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -75,6 +81,11 @@ msgstr "{0, plural, one {# natija} other {# natijalar}}"
 #: ../../../lib/web/src/components/person-picker.tsx
 msgid "{0, plural, one {# selected} other {# selected}}"
 msgstr "{0, plural, one {# tanlangan} other {# tanlangan}}"
+
+#. placeholder {0}: data.ahead
+#: src/features/requests/components/merge-status.tsx
+msgid "{0, plural, one {+# ahead} other {+# ahead}}"
+msgstr "{0, plural, one {+# oldinda} other {+# oldinda}}"
 
 #. placeholder {0}: countDeepChildren(object.id)
 #: ../../../lib/web/src/components/entity/entity-board-card.tsx
@@ -85,11 +96,6 @@ msgstr "{0, plural, one {+# ichki} other {+# ichki}}"
 #: src/routes/_authenticated/$projectId/design.tsx
 msgid "{0} - Design"
 msgstr "{0} - Dizayn"
-
-#. placeholder {0}: data.behind
-#: src/features/requests/components/merge-status.tsx
-msgid "{0} behind"
-msgstr "{0} ortda"
 
 #. placeholder {0}: String(name)
 #: src/routes/_authenticated/$projectId_.settings.tsx
@@ -112,14 +118,18 @@ msgstr "{count, plural, one {#daq} other {#daq}}"
 msgid "{count, plural, one {#w} other {#w}}"
 msgstr "{count, plural, one {#hafta} other {#hafta}}"
 
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Copied without # attachment} other {Copied without # attachments}}"
+msgstr "{count, plural, one {# biriktirmasiz nusxalandi} other {# biriktirmasiz nusxalandi}}"
+
+#: src/features/projects/pages/project-page.tsx
+msgid "{count, plural, one {Exported without # attachment} other {Exported without # attachments}}"
+msgstr "{count, plural, one {# biriktirmasiz eksport qilindi} other {# biriktirmasiz eksport qilindi}}"
+
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/tooltip.ts
 msgid "{day}, {from} to {to}"
 msgstr "{day}, {from} – {to}"
-
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "{entityLabel} name"
-msgstr "{entityLabel} nomi"
 
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
@@ -156,11 +166,6 @@ msgstr "{truncated, plural, one {Yana # fayl koʻrsatilmadi} other {Yana # fayl 
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "{unreadCount, plural, one {Open menu (# unread notification)} other {Open menu (# unread notifications)}}"
 msgstr "{unreadCount, plural, one {Menyuni ochish (# o'qilmagan bildirishnoma)} other {Menyuni ochish (# o'qilmagan bildirishnoma)}}"
-
-#. placeholder {0}: data.ahead
-#: src/features/requests/components/merge-status.tsx
-msgid "+{0} ahead"
-msgstr "+{0} oldinda"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "12 hours"
@@ -260,7 +265,7 @@ msgstr "Roʻyxat elementi qoʻshish"
 msgid "Add class"
 msgstr "Sinf qoʻshish"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Add column"
 msgstr "Ustun qoʻshish"
 
@@ -323,14 +328,15 @@ msgstr "Kun boʻyi"
 msgid "All projects"
 msgstr "Barcha loyihalar"
 
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Allow anyone to search for {entityLabel}"
-msgstr "Hammaga {entityLabel} qidirishga ruxsat berish"
+#: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to search for project"
+msgstr "Hammaga loyihani qidirishga ruxsat berish"
 
 #: src/features/projects/components/create-project-dialog.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-msgid "Allow anyone to view and comment on project"
-msgstr "Hammaga loyihani koʻrish va unga izoh qoldirishga ruxsat berish"
+#: src/features/projects/pages/project-page.tsx
+msgid "Allow anyone to view project"
+msgstr "Hammaga loyihani koʻrishga ruxsat berish"
 
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "Allow merge requests"
@@ -339,6 +345,11 @@ msgstr "Birlashtirish soʻrovlariga ruxsat berish"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Allow sort by"
 msgstr "Saralashga ruxsat berish"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Amber"
+msgstr "Qahrabo"
 
 #: ../../../lib/web/src/lib/api-response-interceptors.ts
 msgid "An error occurred"
@@ -371,7 +382,7 @@ msgstr "Bu tasmaga obuna boʻlgan hamma narsa uni olishni toʻxtatadi. Keyin yan
 msgid "Are you sure you want to delete \"{0}\"?"
 msgstr "\"{0}\" ni oʻchirmoqchimisiz?"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Are you sure you want to delete \"{title}\" and the {count, plural, one {# item} other {# items}} under it? This action cannot be undone."
 msgstr "\"{title}\" va uning ostidagi {count, plural, one {# elementni} other {# elementni}} oʻchirmoqchimisiz? Bu amalni qaytarib boʻlmaydi."
 
@@ -481,10 +492,18 @@ msgstr "Banner yangilandi"
 msgid "Binary file not shown"
 msgstr "Ikkilik fayl ko‘rsatilmaydi"
 
-#: ../../../lib/web/src/components/member-list.tsx
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Black"
+msgstr "Qora"
+
 #: ../../../lib/web/src/components/member-list.tsx
 msgid "Block {name}"
 msgstr "{name}ni bloklash"
+
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Block member"
+msgstr "Aʼzoni bloklash"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -501,6 +520,11 @@ msgstr "Ishonchsiz havolaga oʻtish bloklandi"
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Blocks"
 msgstr "Bloklar"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Blue"
+msgstr "Koʻk"
 
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 msgid "Board"
@@ -553,9 +577,9 @@ msgstr "Quyidagi elementining bolasi boʻlishi mumkin"
 #: ../../../lib/web/src/features/accounts/account-add.tsx
 #: ../../../lib/web/src/features/accounts/account-verify.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Cancel"
 msgstr "Bekor qilish"
 
@@ -646,6 +670,11 @@ msgstr "Vaqtni tanlang"
 msgid "Choose language"
 msgstr "Tilni tanlang"
 
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+msgid "Class"
+msgstr "Sinf"
+
 #: src/features/editor/components/design-editor.tsx
 msgid "Classes"
 msgstr "Sinflar"
@@ -654,16 +683,13 @@ msgstr "Sinflar"
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
+#: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 #: ../../../lib/web/src/components/travelling-picker.tsx
 msgid "Clear"
 msgstr "Tozalash"
-
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Clear all"
-msgstr "Hammasini tozalash"
 
 #: ../../../lib/web/src/components/search-input.tsx
 msgid "Clear search"
@@ -680,13 +706,9 @@ msgstr "Yopish"
 
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
 #: ../../../lib/web/src/components/layout/app-sidebar.tsx
+#: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Close navigation"
 msgstr "Navigatsiyani yopish"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Close panel"
-msgstr "Panelni yopish"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Close panel / cancel"
@@ -791,10 +813,6 @@ msgstr "Kontent topilmadi."
 msgid "Content not modified"
 msgstr "Mazmun oʻzgartirilmagan"
 
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Contextual information and details."
-msgstr "Kontekstli maʼlumotlar va tafsilotlar."
-
 #: ../../../lib/web/src/components/responsive-confirm-dialog.tsx
 msgid "Continue"
 msgstr "Davom etish"
@@ -829,25 +847,25 @@ msgstr "Buferga nusxalandi"
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/ui/copy-button.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy"
 msgstr "Nusxalash"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/lib/share-labels.ts
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Copy link"
 msgstr "Havolani nusxalash"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy of {name}"
 msgstr "{name} nusxasi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copy project"
 msgstr "Loyihani nusxalash"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Copying project..."
 msgstr "Loyiha nusxalanmoqda..."
 
@@ -877,7 +895,7 @@ msgstr "Diffni yuklab boʻlmadi"
 msgid "Could not load this document. Please try again later."
 msgstr "Bu hujjatni yuklab boʻlmadi. Iltimos, keyinroq qayta urinib koʻring."
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Could not remove the unfinished copy"
 msgstr "Tugallanmagan nusxani olib tashlab boʻlmadi"
 
@@ -904,10 +922,6 @@ msgstr "Ushbu hisob bilan tasdiqlab bo‘lmadi. Iltimos, qayta urinib ko‘ring.
 #: ../../../lib/web/src/components/entity/entity-tree-view.tsx
 msgid "Create"
 msgstr "Yaratish"
-
-#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
-msgid "Create {entityLabel}"
-msgstr "{entityLabel} yaratish"
 
 #: src/features/objects/components/create-object-dialog.tsx
 msgid "Create a new item in this project"
@@ -949,14 +963,15 @@ msgstr "{field} yaratildi"
 msgid "Creating project..."
 msgstr "Loyiha yaratilmoqda..."
 
-#: ../../../lib/web/src/components/map-view.tsx
-msgid "Current location"
-msgstr "Joriy joylashuv"
-
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
 #: ../../../lib/web/src/components/colour-picker.tsx
 msgid "Custom"
 msgstr "Maxsus"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Cyan"
+msgstr "Havorang"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Dark"
@@ -1099,9 +1114,9 @@ msgstr "Kamayish boʻyicha"
 msgid "Description"
 msgstr "Tavsif"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Design"
 msgstr "Dizayn"
 
@@ -1110,17 +1125,13 @@ msgstr "Dizayn"
 msgid "Design imported"
 msgstr "Dizayn import qilindi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Design only"
 msgstr "Faqat dizayn"
 
 #: src/routes/_authenticated/$projectId_.settings.tsx
 msgid "Design, create, edit, comment, and view"
 msgstr "Dizayn qilish, yaratish, tahrirlash, izoh qoldirish va ko'rish"
-
-#: ../../../lib/web/src/components/layout/right-panel.tsx
-msgid "Details Panel"
-msgstr "Tafsilotlar paneli"
 
 #: ../../../lib/web/src/components/language-picker.tsx
 #: ../../../lib/web/src/components/timezone-select.tsx
@@ -1163,7 +1174,7 @@ msgstr "Uzilgan"
 msgid "Dismiss"
 msgstr "Bekor qilish"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Dismiss board hint"
 msgstr "Doska maslahatini bekor qilish"
 
@@ -1181,7 +1192,7 @@ msgstr "Talab qilingan namunaga mos kelmaydi"
 msgid "Done"
 msgstr "Bajarildi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Double click on a column to add content"
 msgstr "Kontent qoʻshish uchun ustun ustiga ikki marta bosing"
 
@@ -1200,8 +1211,8 @@ msgstr "Avval zaxira nusxasini yuklab oling"
 msgid "Download failed"
 msgstr "Yuklab olib boʻlmadi"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId/design.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Downloaded {filename}"
 msgstr "{filename} yuklab olindi"
 
@@ -1210,9 +1221,13 @@ msgstr "{filename} yuklab olindi"
 msgid "Draft"
 msgstr "Qoralama"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Drag columns to re-order them"
 msgstr "Tartibni oʻzgartirish uchun ustunlarni sudrab oʻtkazing"
+
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+msgid "Duplicated by"
+msgstr "Dublikat qilgan"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
@@ -1295,7 +1310,7 @@ msgstr "Xato"
 msgid "Every minute"
 msgstr "Har daqiqa"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Everything"
 msgstr "Hammasi"
 
@@ -1318,7 +1333,7 @@ msgstr "Hammasini yoyish"
 msgid "Expand sidebar"
 msgstr "Yon panelni kengaytirish"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Export data"
 msgstr "Maʼlumotlarni eksport qilish"
 
@@ -1338,7 +1353,7 @@ msgstr "Juda katta"
 msgid "Failed to add account"
 msgstr "Hisob qoʻshib boʻlmadi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to add column"
 msgstr "Ustun qoʻshib boʻlmadi"
 
@@ -1353,8 +1368,8 @@ msgstr "Birlashtirish holatini tekshirib boʻlmadi"
 msgid "Failed to copy"
 msgstr "Nusxalab boʻlmadi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to copy project"
 msgstr "Loyihani nusxalab boʻlmadi"
 
@@ -1367,7 +1382,12 @@ msgstr "Sinf yaratib boʻlmadi"
 msgid "Failed to create field"
 msgstr "Maydon yaratib boʻlmadi"
 
+#: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+msgid "Failed to create item"
+msgstr "Element yaratib boʻlmadi"
+
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
+#: ../../../lib/web/src/components/share-menu.tsx
 #: ../../../lib/web/src/components/share-menu.tsx
 msgid "Failed to create link"
 msgstr "Havola yaratib boʻlmadi"
@@ -1401,7 +1421,7 @@ msgstr "Ilovani oʻchirib boʻlmadi"
 msgid "Failed to delete class"
 msgstr "Sinfni oʻchirib boʻlmadi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to delete column"
 msgstr "Ustunni oʻchirib boʻlmadi"
 
@@ -1433,7 +1453,7 @@ msgstr "Loyihani oʻchirib boʻlmadi"
 msgid "Failed to delete view"
 msgstr "Koʻrinishni oʻchirib boʻlmadi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to export data"
 msgstr "Maʼlumotlarni eksport qilib boʻlmadi"
 
@@ -1512,7 +1532,7 @@ msgid "Failed to merge"
 msgstr "Birlashtirib boʻlmadi"
 
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to move"
 msgstr "Ko'chirib bo'lmadi"
 
@@ -1520,7 +1540,7 @@ msgstr "Ko'chirib bo'lmadi"
 msgid "Failed to post comment"
 msgstr "Izoh joylashtirib boʻlmadi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to re-order columns"
 msgstr "Ustunlar tartibini oʻzgartirib boʻlmadi"
 
@@ -1533,7 +1553,7 @@ msgstr "Faylni oʻqib boʻlmadi"
 msgid "Failed to remove access"
 msgstr "Kirishni olib tashlab boʻlmadi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Failed to rename column"
 msgstr "Ustun nomini oʻzgartirib boʻlmadi"
 
@@ -1575,8 +1595,8 @@ msgstr "Kirish darajasini oʻrnatib boʻlmadi"
 msgid "Failed to subscribe"
 msgstr "Obuna boʻlib boʻlmadi"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Failed to unsubscribe"
 msgstr "Obunani bekor qilib boʻlmadi"
 
@@ -1692,6 +1712,11 @@ msgstr "Mavzudan"
 msgid "Go back"
 msgstr "Orqaga"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Green"
+msgstr "Yashil"
+
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Group"
 msgstr "Guruh"
@@ -1704,6 +1729,10 @@ msgstr "Boʻyicha guruhlash"
 #: ../../../lib/web/src/features/access/access-list.tsx
 msgid "Group: {0}"
 msgstr "Guruh: {0}"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgid "Hex code"
+msgstr "Oʻn oltilik kod"
 
 #: ../../../lib/web/src/components/audit-timeline.tsx
 msgid "History"
@@ -1721,6 +1750,8 @@ msgid "Hot"
 msgstr "Qaynoq"
 
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-tree-view.tsx
+#: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 msgid "ID"
 msgstr "ID"
@@ -1806,6 +1837,10 @@ msgstr "Katta"
 msgid "Layout"
 msgstr "Tartib"
 
+#: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
+msgid "Letters, numbers, hyphens, and underscores only"
+msgstr "Faqat harflar, raqamlar, defislar va pastki chiziqlar"
+
 #: ../../../lib/web/src/components/post-tags.tsx
 msgid "Letters, numbers, spaces, hyphens, and slashes only"
 msgstr "Faqat harflar, raqamlar, boʻshliqlar, defislar va qiya chiziqlar"
@@ -1815,6 +1850,8 @@ msgid "Light"
 msgstr "Yorugʻ"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
+#: ../../../lib/web/src/components/entity/entity-object-links.tsx
 #: ../../../lib/web/src/components/entity/entity-object-links.tsx
 msgid "Links"
 msgstr "Havolalar"
@@ -1852,7 +1889,7 @@ msgid "Loading templates..."
 msgstr "Shablonlar yuklanmoqda..."
 
 #: ../../../lib/web/src/features/document/document-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Loading..."
 msgstr "Yuklanmoqda..."
 
@@ -1903,6 +1940,7 @@ msgid "Members"
 msgstr "Aʼzolar"
 
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
+#: ../../../lib/web/src/components/layout/mochi-menu.tsx
 msgid "Menu"
 msgstr "Menyu"
 
@@ -1922,7 +1960,7 @@ msgstr "Commit ni birlashtirish"
 msgid "Merge requests"
 msgstr "Birlashtirish soʻrovlari"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Merge requests ({requestCount})"
 msgstr "Birlashtirish soʻrovlari ({requestCount})"
 
@@ -1970,9 +2008,19 @@ msgstr "Dushanba"
 msgid "Month"
 msgstr "Oy"
 
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "More actions"
+msgstr "Koʻproq amallar"
+
 #: ../../../lib/web/src/components/options-menu.tsx
 msgid "More options"
 msgstr "Boshqa variantlar"
+
+#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/tree-row.tsx
+msgid "Move to"
+msgstr "Koʻchirish"
 
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 msgid "Moved"
@@ -1994,17 +2042,18 @@ msgstr "Mening loyiham"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-view-sheet.tsx
+#: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/editor/components/edit-dialogs.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name"
 msgstr "Nomi"
 
 #: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name cannot contain < or > characters"
 msgstr "Nom < yoki > belgilarini oʻz ichiga olishi mumkin emas"
 
@@ -2015,8 +2064,8 @@ msgstr "Nom kerak"
 
 #: ../../../lib/web/src/components/ui/create-entity-dialog.tsx
 #: src/features/projects/components/create-project-dialog.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Name must be 1000 characters or less"
 msgstr "Nom 1000 ta belgidan oshmasligi kerak"
 
@@ -2026,8 +2075,8 @@ msgid "Network error"
 msgstr "Tarmoq xatosi"
 
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "New"
 msgstr "Yangi"
 
@@ -2036,7 +2085,7 @@ msgctxt "sort order"
 msgid "New"
 msgstr "Eng yangi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "New {className}"
 msgstr "Yangi {className}"
 
@@ -2149,10 +2198,6 @@ msgstr "Mavjud omborlar yoʻq"
 msgid "No results found"
 msgstr "Natija topilmadi"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "No results found."
-msgstr "Natijalar topilmadi."
-
 #: ../../../lib/web/src/components/timezone-select.tsx
 msgid "No time zone found."
 msgstr "Vaqt mintaqasi topilmadi."
@@ -2177,6 +2222,7 @@ msgstr "Koʻrishlar yoʻq"
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
+#: ../../../lib/web/src/components/entity/entity-field-editor.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
 #: ../../../lib/web/src/components/entity/entity-object-detail-panel.tsx
@@ -2240,10 +2286,6 @@ msgctxt "item number"
 msgid "Number"
 msgstr "Raqam"
 
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "On"
-msgstr "Yoniq"
-
 #: ../../../lib/web/src/features/errors/not-found-error.tsx
 msgid "Oops! Page Not Found!"
 msgstr "Voy! Sahifa topilmadi!"
@@ -2275,7 +2317,6 @@ msgid "Open menu"
 msgstr "Menyuni ochish"
 
 #: ../../../lib/web/src/components/layout/top-bar.tsx
-#: ../../../lib/web/src/components/layout/top-bar.tsx
 msgid "Open navigation"
 msgstr "Navigatsiyani ochish"
 
@@ -2283,7 +2324,7 @@ msgstr "Navigatsiyani ochish"
 msgid "Open option actions"
 msgstr "Variant amallarini ochish"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Open page actions"
 msgstr "Sahifa amallarini ochish"
 
@@ -2309,6 +2350,11 @@ msgstr "Variant nomi"
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Options"
 msgstr "Variantlar"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Orange"
+msgstr "Toʻq sariq"
 
 #: ../../../lib/web/src/features/access/access-dialog.tsx
 msgid "Other"
@@ -2350,7 +2396,12 @@ msgstr "Naqsh (regex)"
 msgid "People"
 msgstr "Odamlar"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Pink"
+msgstr "Pushti"
+
+#: src/features/projects/pages/project-page.tsx
 msgid "Please add one or more classes to the project design."
 msgstr "Loyiha dizayniga bir yoki bir nechta sinf qoʻshing."
 
@@ -2437,7 +2488,7 @@ msgstr "Loyiha"
 msgid "Project actions"
 msgstr "Loyiha amallari"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Project copied"
 msgstr "Loyiha nusxalandi"
 
@@ -2449,8 +2500,8 @@ msgstr "Loyiha yaratildi"
 msgid "Project deleted"
 msgstr "Loyiha oʻchirildi"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Project name is required"
 msgstr "Loyiha nomi kerak"
 
@@ -2476,6 +2527,10 @@ msgid "Projects"
 msgstr "Loyihalar"
 
 #: ../../../lib/web/src/components/ai-prompts-editor.tsx
+msgid "Prompt reset to default"
+msgstr "Soʻrov standartga qaytarildi"
+
+#: ../../../lib/web/src/components/ai-prompts-editor.tsx
 msgid "Prompt saved"
 msgstr "Soʻrov saqlandi"
 
@@ -2495,7 +2550,7 @@ msgstr "Koʻtarilgan"
 msgid "Re-link your accounts on this server"
 msgstr "Bu serverdagi hisoblaringizni qayta ulang"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Re-order columns"
 msgstr "Ustunlarni qayta tartiblash"
 
@@ -2530,6 +2585,11 @@ msgstr "Yozib olish muvaffaqiyatsiz tugadi. Qayta urinib koʻring."
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Recording produced no audio"
 msgstr "Yozuvda ovoz yoʻq"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Red"
+msgstr "Qizil"
 
 #: ../../../lib/web/src/components/layout/authenticated-layout.tsx
 msgid "Redirecting to login."
@@ -2568,20 +2628,14 @@ msgstr "Eslatma"
 
 #: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/attachment-composer.tsx
+#: ../../../lib/web/src/components/attachment-composer.tsx
 #: ../../../lib/web/src/components/entity/add-field-dialog.tsx
 #: ../../../lib/web/src/features/access/access-list.tsx
 #: src/features/projects/components/create-project-dialog.tsx
 msgid "Remove"
 msgstr "Olib tashlash"
 
-#. placeholder {0}: filter.label
-#: ../../../lib/web/src/components/filter-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
-msgid "Remove {0} filter"
-msgstr "{0} filtrini olib tashlash"
-
 #: ../../../lib/web/src/components/entity/entity-create-object-dialog.tsx
-#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
@@ -2622,6 +2676,10 @@ msgstr "Elementni olib tashlash"
 msgid "Remove link"
 msgstr "Havolani olib tashlash"
 
+#: ../../../lib/web/src/components/member-list.tsx
+msgid "Remove member"
+msgstr "Aʼzoni olib tashlash"
+
 #: src/routes/_authenticated/$projectId_.settings.tsx
 msgid "Removing access..."
 msgstr "Ruxsat olib tashlanmoqda..."
@@ -2658,10 +2716,11 @@ msgstr "Almashtirilmoqda..."
 
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply"
 msgstr "Javob"
 
-#. placeholder {0}: comment.name || comment.author
+#. placeholder {0}: comment.name
 #: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 msgid "Reply to {0}"
 msgstr "{0} ga javob"
@@ -2728,12 +2787,9 @@ msgid "RSS access revoked"
 msgstr "RSS kirishi qaytarib olindi"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: ../../../lib/web/src/components/options-menu.tsx
 msgid "RSS feed"
 msgstr "RSS lentasi"
-
-#: ../../../lib/web/src/components/options-menu.tsx
-msgid "RSS URL copied to clipboard"
-msgstr "RSS URL klipboardga nusxalandi"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Saturday"
@@ -2746,7 +2802,7 @@ msgstr "Shanba"
 #: ../../../lib/web/src/components/entity/entity-option-dialog.tsx
 #: ../../../lib/web/src/components/ui/editable-field-row.tsx
 #: ../../../lib/web/src/components/ui/secret-field.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Save"
 msgstr "Saqlash"
 
@@ -2757,12 +2813,10 @@ msgstr "Saqlanmoqda..."
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 #: ../../../lib/web/src/components/header-search.tsx
 #: ../../../lib/web/src/components/inline-entity-search.tsx
 #: ../../../lib/web/src/components/person-picker.tsx
 #: ../../../lib/web/src/components/search-entity-page.tsx
-#: ../../../lib/web/src/components/search.tsx
 msgid "Search"
 msgstr "Qidirish"
 
@@ -2904,8 +2958,8 @@ msgstr "Ruxsat o'rnatilmoqda..."
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 #: ../../../lib/web/src/components/layout/mochi-menu.tsx
 #: ../../../lib/web/src/components/options-menu.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/routes/_authenticated/$projectId_.settings.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Settings"
 msgstr "Sozlamalar"
 
@@ -2952,6 +3006,11 @@ msgstr "Chiqilmoqda..."
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
 msgid "Single line of text only"
 msgstr "Faqat bir qator matn"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Slate"
+msgstr "Shifer kulrang"
 
 #: ../../../lib/web/src/lib/preference-utils.ts
 #: ../../../lib/web/src/lib/preference-utils.ts
@@ -3062,6 +3121,11 @@ msgstr "Teglar"
 msgid "Target"
 msgstr "Maqsad"
 
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Teal"
+msgstr "Koʻk-yashil"
+
 #: ../../../lib/web/src/components/calendar/status.ts
 msgctxt "event status"
 msgid "Tentative"
@@ -3097,7 +3161,7 @@ msgstr "Kamera allaqachon ishlatilmoqda"
 msgid "The camera request was not answered"
 msgstr "Kamera so‘roviga javob berilmadi"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "The copy may be incomplete. Check it before you use it."
 msgstr "Nusxa toʻliq boʻlmasligi mumkin. Foydalanishdan oldin uni tekshiring."
 
@@ -3151,7 +3215,7 @@ msgid "This will permanently delete \"{projectName}\" and all its objects, comme
 msgstr "Bu \"{projectName}\" va uning barcha obyektlarini, izohlarini va biriktirmalarini doimiy ravishda oʻchiradi. Bu amalni bekor qilib boʻlmaydi."
 
 #. placeholder {0}: project.project.name
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "This will remove \"{0}\" from your sidebar and stop updates for this project."
 msgstr "Bu \"{0}\" ni yon paneldan olib tashlaydi va ushbu loyiha uchun yangilanishlarni toʻxtatadi."
 
@@ -3183,13 +3247,6 @@ msgstr "Qayerga"
 #: ../../../lib/web/src/components/layout/nav-group.tsx
 msgid "Toggle section"
 msgstr "Bo‘limni ochish/yopish"
-
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-#: ../../../lib/web/src/components/ui/sidebar.tsx
-msgid "Toggle sidebar"
-msgstr "Yon panelni almashtirish"
 
 #: ../../../lib/web/src/components/entity/keyboard-shortcuts-help.tsx
 msgid "Toggle view options"
@@ -3234,10 +3291,6 @@ msgstr "Seshanba"
 msgid "Type"
 msgstr "Tur"
 
-#: ../../../lib/web/src/components/command-menu.tsx
-msgid "Type a command or search"
-msgstr "Buyruq yoki qidiruv yozing"
-
 #: ../../../lib/web/src/components/game/game-chat-input.tsx
 msgid "Type a message"
 msgstr "Xabar yozing"
@@ -3277,9 +3330,10 @@ msgstr "Amerika Qoʻshma Shtatlari"
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
 #: ../../../lib/web/src/components/entity/entity-activity-list.tsx
-#: ../../../lib/web/src/components/entity/entity-board-card.tsx
+#: ../../../lib/web/src/components/entity/entity-comment-thread.tsx
 #: ../../../lib/web/src/components/entity/entity-field-dialog.tsx
-#: ../../../lib/web/src/components/tree-row.tsx
+#: ../../../lib/web/src/components/entity/entity-queries.ts
+#: ../../../lib/web/src/components/member-list.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-table-header.tsx
 #: ../../../lib/web/src/features/accounts/types.ts
@@ -3287,22 +3341,22 @@ msgid "Unknown"
 msgstr "Nomaʼlum"
 
 #: ../../../lib/web/src/components/options-menu.tsx
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribe"
 msgstr "Obunadan chiqish"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "Unsubscribe from project?"
 msgstr "Loyihadan obunadan chiqasizmi?"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribed"
 msgstr "Obunadan chiqildi"
 
+#: src/features/projects/pages/project-page.tsx
 #: src/features/projects/pages/projects-list-page.tsx
-#: src/routes/_authenticated/$projectId/index.tsx
 msgid "Unsubscribing..."
 msgstr "Obunadan chiqilmoqda..."
 
@@ -3403,13 +3457,18 @@ msgstr "Boshqaruvni koʻrish"
 msgid "View only"
 msgstr "Faqat koʻrish"
 
-#: src/routes/_authenticated/$projectId/index.tsx
+#: src/features/projects/pages/project-page.tsx
 msgid "View options"
 msgstr "Koʻrish variantlari"
 
 #: src/features/editor/components/design-editor.tsx
 msgid "Views"
 msgstr "Koʻrinishlar"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "Violet"
+msgstr "Binafsha"
 
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "Voice recording is not supported in this browser"
@@ -3421,7 +3480,6 @@ msgid "Watch"
 msgstr "Kuzatish"
 
 #: ../../../lib/web/src/components/entity/entity-view-options-bar.tsx
-#: ../../../lib/web/src/components/filter-bar.tsx
 msgid "Watched"
 msgstr "Kuzatilgan"
 
@@ -3441,6 +3499,11 @@ msgstr "Biz <0>{0}</0> manziliga tasdiqlash kodini yubordik. Elektron pochta man
 #: ../../../lib/web/src/lib/preference-utils.ts
 msgid "Wednesday"
 msgstr "Chorshanba"
+
+#: ../../../lib/web/src/components/colour-picker.tsx
+msgctxt "colour"
+msgid "White"
+msgstr "Oq"
 
 #: ../../../lib/web/src/components/calendar/date-header.tsx
 msgid "Year"

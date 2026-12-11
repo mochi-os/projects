@@ -19,12 +19,16 @@ import projectsApi from '@/api/projects'
 
 interface RepositorySelectProps {
   value: string
+  /** The chosen repository's name, which the request keeps, for a viewer who
+   * does not hold the repository and so does not list it. */
+  name?: string
   onChange: (value: string) => void
   disabled?: boolean
 }
 
 export function RepositorySelect({
   value,
+  name,
   onChange,
   disabled,
 }: RepositorySelectProps) {
@@ -39,6 +43,8 @@ export function RepositorySelect({
   const repositories = [...(data || [])].sort((a, b) =>
     naturalCompare(a.name, b.name)
   )
+  // A repository the viewer does not hold is named by the request itself.
+  const held = repositories.some((repository) => repository.id === value)
 
   return (
     <Select
@@ -53,6 +59,9 @@ export function RepositorySelect({
         </div>
       </SelectTrigger>
       <SelectContent>
+        {value && !held && name && (
+          <SelectItem value={value}>{name}</SelectItem>
+        )}
         {repositories.map((repository) => (
           <SelectItem key={repository.id} value={repository.id}>
             {repository.name}

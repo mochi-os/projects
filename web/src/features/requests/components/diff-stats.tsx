@@ -6,7 +6,7 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Trans, Plural, useLingui } from '@lingui/react/macro'
-import { cn, getErrorMessage, parseDiff } from '@mochi/web'
+import { cn, getErrorMessage, parseDiff, useFormat } from '@mochi/web'
 import { FileCode2, Plus, Minus, Loader2, FileDiff } from 'lucide-react'
 import projectsApi from '@/api/projects'
 import {
@@ -28,6 +28,7 @@ export function DiffStats({
   diffUrl,
 }: DiffStatsProps) {
   const { t } = useLingui()
+  const { formatNumber } = useFormat()
   const {
     data: diffData,
     isLoading,
@@ -99,7 +100,7 @@ export function DiffStats({
           )}
         >
           <Plus className='size-3' />
-          {additions}
+          {formatNumber(additions)}
         </span>
         <span
           className={cn(
@@ -108,7 +109,7 @@ export function DiffStats({
           )}
         >
           <Minus className='size-3' />
-          {deletions}
+          {formatNumber(deletions)}
         </span>
         {diffUrl && (
           <a
@@ -136,12 +137,12 @@ export function DiffStats({
             <div className='flex shrink-0 items-center gap-2'>
               {file.additions > 0 && (
                 <span className={requestStatusTextStyles.added}>
-                  +{file.additions}
+                  +{formatNumber(file.additions)}
                 </span>
               )}
               {file.deletions > 0 && (
                 <span className={requestStatusTextStyles.deleted}>
-                  -{file.deletions}
+                  -{formatNumber(file.deletions)}
                 </span>
               )}
             </div>

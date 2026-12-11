@@ -4,24 +4,75 @@
 # This file is part of Mochi, licensed under the GNU AGPL v3 with the
 # Mochi Application Interface Exception - see license.txt and license-exception.md.
 
+# The most characters a class, field, option or view id holds.
+STRUCTURAL_LENGTH = 100
+
+# structural_character(character) -> whether one character may stand in a
+# structural id: a letter or a mark of any script, a decimal digit, "_" or "-".
+# The web client's isStructuralId holds the same rule.
+def structural_character(character):
+	if character.isalnum() or character == "_" or character == "-":
+		return True
+	return mochi.text.valid(character, "^\\p{M}$")
+
+# structural_id(name) -> string: the readable id a class, field, option or view
+# takes from its name: the name lower-cased, its structural characters kept and
+# each run of others one "_", with no "_" at either end, at most
+# STRUCTURAL_LENGTH characters. "" when nothing usable survives. An id is a
+# key, a URL segment and an element of a comma-separated list. Walked by
+# character, not byte: a byte of a letter outside ASCII is no letter.
+def structural_id(name):
+	out = []
+	for character in name.strip().lower().codepoints():
+		if not structural_character(character):
+			character = "_"
+		if character == "_" and out and out[-1] == "_":
+			continue
+		out.append(character)
+	value = "".join(out).strip("_")
+	return "".join(list(value.codepoints())[:STRUCTURAL_LENGTH]).strip("_")
+
+# structural_valid(value) -> whether value may stand as a structural id: one to
+# STRUCTURAL_LENGTH structural characters, lower-cased. A renamed field's id and
+# an imported design's ids meet it.
+def structural_valid(value):
+	if type(value) != "string" or not value or value != value.lower():
+		return False
+	characters = list(value.codepoints())
+	if len(characters) > STRUCTURAL_LENGTH:
+		return False
+	for character in characters:
+		if not structural_character(character):
+			return False
+	return True
+
+# structural_unique(base, taken) -> base, or base with the first numeric suffix
+# ("_2", "_3" and on) taken(id) answers False for: two names that fold to one
+# id each get their own. "" if none is free.
+def structural_unique(base, taken):
+	if not taken(base):
+		return base
+	characters = list(base.codepoints())
+	for number in range(2, 10000):
+		suffix = "_" + str(number)
+		candidate = "".join(characters[:STRUCTURAL_LENGTH - len(suffix)]) + suffix
+		if not taken(candidate):
+			return candidate
+	return ""
+
+# name_held(rows, name) -> whether one of rows (each with a "name") is called
+# name, ignoring case and the spaces around it: a second class, field, option
+# or view of one name is refused, where two names that only fold to one id are
+# both kept (structural_unique).
+def name_held(rows, name):
+	wanted = name.strip().lower()
+	for row in rows or []:
+		if (row["name"] or "").strip().lower() == wanted:
+			return True
+	return False
+
 # decimal(value) -> bool: whether value is a non-empty ASCII decimal string.
 # Unlike .isdigit(), rejects Unicode digit forms that int() would abort on.
-# structural_id(name) -> string: id from a user-supplied name, keeping letters,
-# digits, underscore and hyphen and folding the rest to "_"; the id is a key, a
-# URL segment and a comma-separated list element. "" when nothing usable
-# survives.
-def structural_id(name):
-    out = ""
-    for ch in name.strip().lower().elems():
-        if ch.isalpha() or ch.isdigit() or ch == "_" or ch == "-":
-            out += ch
-        else:
-            out += "_"
-    while out.find("__") >= 0:
-        out = out.replace("__", "_")
-    return out.strip("_")
-
-
 def decimal(value):
     if not value:
         return False
@@ -79,39 +130,100 @@ def schedule_access(e):
 	if fingerprint:
 		mochi.websocket.write(fingerprint, {"type": "project/update", "project": project_id})
 
-# remote_status is the status a far end's refusal is answered with here: its
-# own code when that is an error status, else [code]. A 401 becomes 502: to
-# every client of this server 401 means the caller's own session has ended,
-# and a peer's answer says nothing about that session.
-def remote_status(response, code=502):
-	status = response.get("code", code)
+# The statuses a far end's refusal may be answered with here. Any other is
+# answered as 502: to every client of this server 401 means the caller's own
+# session has ended and 407 the proxy's, and a peer's answer says nothing about
+# either, nor may it pass as a success.
+REMOTE_STATUSES = (400, 403, 404, 409, 502)
+
+# remote_answer(response, code=502) -> (status, key, args): what a far end's
+# refusal is answered with here, from a fixed set: its status where
+# REMOTE_STATUSES holds it, else 502; code where it names none (502 where code
+# is not in the set); its label key
+# only where it names one of this app's errors, else errors.remote, so a peer's
+# own text never reaches a toast; and its arguments only where they are a dict
+# of strings and numbers, anything else in it dropped, since one of another
+# shape would end the action in a.error.label.
+def remote_answer(response, code=502):
+	response = response if type(response) == "dict" else {}
+	status = response.get("code")
 	if type(status) == "float":
 		status = int(status)
-	if type(status) != "int" or status < 400 or status > 599:
-		return code
-	if status == 401:
-		return 502
-	return status
+	if status == None:
+		status = code if code in REMOTE_STATUSES else 502
+	elif type(status) != "int" or status not in REMOTE_STATUSES:
+		status = 502
+	key = response.get("error")
+	if type(key) != "string" or not key.startswith("errors.") or mochi.app.label(key) == key:
+		key = "errors.remote"
+	args = {}
+	given = response.get("args")
+	if type(given) == "dict":
+		for name, value in given.items():
+			if type(name) == "string" and type(value) in ("string", "int", "float"):
+				args[name] = value
+	return status, key, args
 
-# remote_error surfaces a failed mochi.remote.request: core-authored
-# transport failures (marked "transport") become a translated generic
-# error with the detail kept in the server log; far-end app answers
-# pass through with their label, under remote_status.
-def remote_error(a, response, code=502):
-	# response is None when remote_dict refused the far end's shape; that is a
-	# transport-class failure as far as the caller is concerned.
+# remote_status(response, code=502) -> the status a far end's refusal is
+# answered with here (remote_answer).
+def remote_status(response, code=502):
+	return remote_answer(response, code)[0]
+
+# remote_refusal(response, code=502) -> {"error", "code", "args"}: a failed
+# mochi.remote.request as this app refuses it. A core-authored transport failure
+# (marked "transport") is the generic errors.remote, its detail kept in the
+# server log, and so is no answer at all: remote_dict gives None for a far end
+# answering in the wrong shape. A far-end app's answer is mapped by
+# remote_answer.
+def remote_refusal(response, code=502):
 	if not response:
-		a.error.label(code, "errors.remote")
-		return
+		return {"error": "errors.remote", "code": code, "args": {}}
 	if response.get("transport"):
 		mochi.log.info("Remote transport error: %s", response.get("error", ""))
-		a.error.label(remote_status(response, code), "errors.remote")
-	else:
-		# The remote sends a stable label key; localise it in the caller's language.
-		a.error.label(remote_status(response, code), response.get("error", "errors.remote"))
+		return {"error": "errors.remote", "code": remote_status(response, code), "args": {}}
+	status, key, args = remote_answer(response, code)
+	return {"error": key, "code": status, "args": args}
 
-def notify(topic, object="", title="", body="", url="", event_id=""):
-	mochi.service.call("notifications", "send", topic, object, title, body, url, mochi.app.label("notifications.topic." + topic.replace("/", ".")), "", "", None, event_id)
+# remote_error(a, response, code=502): answer the action with a failed
+# mochi.remote.request (remote_refusal).
+def remote_error(a, response, code=502):
+	respond(a, remote_refusal(response, code))
+
+# notify(topic, object, title, body, url, event_id, name) raises a notification
+# for this user about object, the item it concerns: opening the item clears it
+# (action_object_get) and purging its project deletes it (notifications_forget),
+# each by that key. name, the project's name, is what the notification
+# settings call the topic.
+def notify(topic, object="", title="", body="", url="", event_id="", name=""):
+	mochi.service.call("notifications", "send", topic, object, title, body, url, mochi.app.label("notifications.topic." + topic.replace("/", ".")), name, "", None, event_id)
+
+# notifications_forget(ids): delete the notifications this user holds about
+# each item of ids, which is gone, and the topic rows their sends made, which
+# name it in the notification settings. Only an item a topic row names was ever
+# notified, so one listing of this app's topics finds them rather than a call
+# per item of a large project.
+def notifications_forget(ids):
+	wanted = {id: True for id in ids if id}
+	if not wanted:
+		return
+	rows = [row for row in (mochi.service.call("notifications", "topics") or []) if type(row) == "dict" and row.get("object") in wanted]
+	deleted = {}
+	for row in rows:
+		mochi.service.call("notifications", "topic/remove", row.get("topic", ""), row.get("object", ""))
+		if row.get("object") not in deleted:
+			deleted[row.get("object")] = True
+			mochi.service.call("notifications", "delete/object", row.get("object", ""))
+
+# object_url(project_id, object_id="") -> the address of an item of a project,
+# of the project where no item is named, or of the app where the project has no
+# fingerprint. The path the app is served on is its manifest's and the user's
+# (mochi.app.url), not a literal.
+def object_url(project_id, object_id=""):
+	prefix = "/" + mochi.app.url()
+	fp = mochi.entity.fingerprint(project_id)
+	if not fp:
+		return prefix
+	return prefix + "/" + fp + ("/" + object_id if object_id else "")
 
 # Helper to create P2P message headers
 def p2p_headers(from_id, to_id, event):
@@ -133,10 +245,6 @@ def registration_send(server, headers, content):
 	else:
 		mochi.message.send(headers, content)
 
-# Broadcast an event to a project's subscribers via core's durable broadcast
-# log. View access is rechecked per recipient so a revocation cuts the flow even
-# when the subscriber row is stale; a failing recipient triggers the full
-# revalidation.
 # SQLite binds one variable per "?" and the ncruces driver caps them at 32766,
 # so an "object in (?,?,...)" built from a whole project's object list fails
 # outright once the project is large enough. Chunk instead. Every row for one
@@ -152,55 +260,124 @@ def rows_in(before, ids, after=""):
 		out.extend(mochi.db.rows(before + placeholders + after, *chunk) or [])
 	return out
 
-def broadcast_event(project_id, event, data, exclude=None):
+# broadcast_event(project_id, event, data, exclude=None, handle=None) sends an
+# event to a project's subscribers through core's durable broadcast log, each
+# one rechecked for view access (recipients), so a revocation cuts the flow
+# even when the subscriber row is stale. Answers whether a subscriber failed
+# the view check, which brings the full revalidation. Within a transaction (handle) the
+# subscribers are read through it, and dropping one that failed is left to the
+# caller once it commits (events_commit), since that writes and sends. There
+# the event goes out when the transaction commits, where core can send it then,
+# so a change rolled back after a refusal sends none of its events; an older
+# core sends it at once.
+def broadcast_event(project_id, event, data, exclude=None, handle=None):
 	if not project_id:
-		return
-	subscribers = mochi.db.rows("select id from subscribers where project=?", project_id)
+		return False
+	suspended = broadcast_faults(event, data)
+	if suspended == None:
+		return False
+	allowed, stale = recipients(project_id, handle)
+	ids = [s["id"] for s in allowed if s["id"] not in suspended]
+	if handle and hasattr(handle, "broadcast"):
+		handle.broadcast(project_id, project_id, ids, "projects", event, data, exclude or "")
+	else:
+		mochi.broadcast.send(project_id, project_id, ids, "projects", event, data, exclude or "")
+	return stale
+
+# broadcast_faults(event, data) -> the recipients the broadcast finds
+# suspended, which it does not send to, or None when it is lost: the fault
+# points of a broadcast. "fail/broadcast" names the broadcasts the owner never
+# sends, as when they are lost, comma-separated, each "<event>" or
+# "<event>:<text>", the second for one whose data holds text; "hold/broadcast"
+# ("<seconds>:<event>" or "<seconds>:<event>:<text>") holds one back before it
+# goes; "fail/unreachable" names the recipients (comma-separated) the broadcast
+# finds suspended, each dropped as error_subscriber_unreachable drops one.
+def broadcast_faults(event, data):
+	held = development("hold/broadcast", "").split(":", 2)
+	if len(held) >= 2 and held[1] == event and (len(held) < 3 or held[2] in json.encode(data)) and mochi.text.valid(held[0], "natural"):
+		development_wait(int(held[0]))
+	for lost in development_list("fail/broadcast"):
+		named = lost.split(":", 1)
+		if named[0] == event and (len(named) < 2 or named[1] in json.encode(data)):
+			return None
+	suspended = [entity for entity in development_list("fail/unreachable") if mochi.text.valid(entity, "entity")]
+	for entity in suspended:
+		mochi.schedule.after("schedule_drop", {"entity": entity}, 0)
+	return suspended
+
+# recipients(project_id, handle=None) -> (rows, stale): the members of a project
+# this user owns that a fan-out may reach, each {id, name}: the subscribers that
+# still pass the view check, without the owner's own identity, which a message
+# sent to it would deliver back here. stale says a row failed the check: access
+# comes via groups and wildcards, so a revocation the app never saw leaves a
+# row. Outside a transaction the rows that failed are dropped at once
+# (subscribers_revalidate); within one (handle), where the rows are read, that
+# is left to the caller once it commits (events_commit). A replica holds its
+# owner's roster in the same table and answers none: only the owner sends.
+def recipients(project_id, handle=None):
+	database = handle or mochi.db
+	if not database.exists("select 1 from projects where id=? and owner=1", project_id):
+		return [], False
+	owner = get_owner_identity(project_id, handle)
 	allowed = []
 	stale = False
-	for s in subscribers:
+	for s in database.rows("select id, name from subscribers where project=?", project_id) or []:
+		if s["id"] == owner:
+			continue
 		if check_project_access(s["id"], project_id, "view"):
-			allowed.append(s["id"])
+			allowed.append(s)
 		else:
 			stale = True
-	if stale:
+	if stale and not handle:
 		subscribers_revalidate(project_id)
-	mochi.broadcast.send(project_id, project_id, allowed, "projects", event, data, exclude or "")
+	return allowed, stale
 
 # Drop every subscriber that no longer passes the view check (access comes via
 # groups and wildcards, so a revoked subject does not map to rows) and send each
 # an access/revoke so its server purges the replica. The owner's own row is
-# always kept.
+# always kept. Every row goes before the remaining members are told, so the
+# member/remove broadcasts find no row left to fail the check.
 def subscribers_revalidate(project_id):
+	if not mochi.db.exists("select 1 from projects where id=? and owner=1", project_id):
+		return
 	owner = get_owner_identity(project_id)
-	removed = False
-	for s in mochi.db.rows("select id from subscribers where project=?", project_id):
+	removed = []
+	for s in mochi.db.rows("select id from subscribers where project=?", project_id) or []:
 		if s["id"] == owner or check_project_access(s["id"], project_id, "view"):
 			continue
 		mochi.message.send(p2p_headers(project_id, s["id"], "access/revoke"), {})
-		row_remove("watchers", "user=? and object in (select id from objects where project=?)", [s["id"], project_id])
-		mochi.db.execute("delete from activity where user=? and object in (select id from objects where project=?)", s["id"], project_id)
-		row_remove("subscribers", "project=? and id=?", [project_id, s["id"]])
-		# Dropping them from the fan-out list stops new events but not replay:
-		# core keeps a subscription record so a lagging subscriber can resync,
-		# and it lives on the log's own clock. Without this a revoked subject
-		# could still pull events created after their access was withdrawn.
-		mochi.broadcast.subscriber.remove(project_id, s["id"])
-		removed = True
+		subscriber_remove(project_id, s["id"])
+		removed.append(s["id"])
 	if removed:
+		for member in removed:
+			broadcast_event(project_id, "member/remove", {"project": project_id, "id": member})
 		row_set("projects", "id=?", [project_id], {"updated": mochi.time.now()})
 		fingerprint = mochi.entity.fingerprint(project_id)
 		if fingerprint:
 			mochi.websocket.write(fingerprint, {"type": "project/update", "project": project_id})
 
+# subscriber_remove(project_id, member): a member leaves a project this user owns -
+# their watcher rows, their subscriber row and core's record of them for
+# replay. Dropping them from the fan-out list stops new events but not replay:
+# core keeps a subscription record so a lagging subscriber can resync, on the
+# log's own clock, so without it a member who left, or whose access was
+# withdrawn, could still pull the events made after. Their activity stays: it
+# is the project's history, which replicas and exports keep too. Telling the
+# remaining members (member/remove) is the caller's, once every row has gone.
+def subscriber_remove(project_id, member):
+	row_remove("watchers", "user=? and object in (select id from objects where project=?)", [member, project_id])
+	row_remove("subscribers", "project=? and id=?", [project_id, member])
+	mochi.broadcast.subscriber.remove(project_id, member)
+
 def subscriber_drop(entity):
-	"""Drop a subscriber from every project that has one, except where that row
-	is the project owner's own, which subscribers_revalidate keeps too."""
-	for row in mochi.db.rows("select project from subscribers where id=?", entity) or []:
+	"""Drop a subscriber from every project this user owns that has one, except
+	where that row is the project owner's own, which subscribers_revalidate
+	keeps too. A replica's rows are its owner's roster, never dropped here."""
+	for row in mochi.db.rows("select s.project as project from subscribers s join projects p on p.id=s.project where s.id=? and p.owner=1", entity) or []:
 		if get_owner_identity(row["project"]) == entity:
 			continue
-		row_remove("subscribers", "project=? and id=?", [row["project"], entity])
-		mochi.broadcast.subscriber.remove(row["project"], entity)
+		subscriber_remove(row["project"], entity)
+		broadcast_event(row["project"], "member/remove", {"project": row["project"], "id": entity})
 
 # error_message_timeout: core calls this when a fan-out to a subscriber aged
 # out undelivered. Remove them only when the directory shows no host left
@@ -214,24 +391,40 @@ def error_message_timeout(e):
 # error_subscriber_unreachable: core suspended this subscriber - every
 # delivery across the whole evict window failed with no contradicting
 # success - and asks us to drop them so fan-out stops paying for a dead
-# host. If they return, they re-subscribe.
+# host. If they return, they re-subscribe. Core asks from inside the broadcast
+# that found them suspended, which a change sends before its transaction
+# commits (events_commit), so the drop, which writes, is left to a scheduled
+# task: written here, it would wait on the lock that transaction holds until it
+# timed out.
 def error_subscriber_unreachable(e):
-	subscriber_drop(e.entity)
+	mochi.schedule.after("schedule_drop", {"entity": e.entity}, 0)
+
+# schedule_drop(e): the drop error_subscriber_unreachable put off.
+def schedule_drop(e):
+	if e.source != "schedule":
+		return
+	entity = e.data.get("entity", "")
+	if not mochi.text.valid(entity, "entity"):
+		return
+	subscriber_drop(entity)
+
 # error_broadcast_gap: core calls this when an unfillable broadcast gap was
 # skipped and events were permanently lost. broadcast/resync can't replay a
 # pruned gap, so pull a fresh full snapshot.
 def error_broadcast_gap(e):
 	request_resync(e.entity)
 
-# request_resync pulls a fresh schema dump from the owner when an incoming event
-# references data we lack (out-of-order or lost delivery). Throttled to once a
-# minute.
-
 # idle_resync_age: how long without applying any broadcast from a subscribed
 # project before the next view re-subscribes (the owner may have pruned us
 # after a long idle). Matches core's broadcast_log_age.
 idle_resync_age = 7 * 86400
 
+# The seconds after a pull before request_resync starts another.
+RESYNC_THROTTLE = 60
+
+# request_resync pulls a fresh schema dump from the owner when an incoming event
+# references data we lack (out-of-order or lost delivery). Throttled to once a
+# minute (RESYNC_THROTTLE).
 def request_resync(project_id, repeat=False, budget=None, force=False):
 	"""Returns True iff a fresh schema was actually fetched and applied.
 	Returns False when we're not a subscriber, the throttle window blocks
@@ -252,8 +445,9 @@ def request_resync(project_id, repeat=False, budget=None, force=False):
 	# not held - may need what they read before it, so it runs after them
 	# rather than not at all.
 	pending = schema_continuing(project_id)
-	if not force and (pending or (row["synced"] and now - row["synced"] < 60)):
-		resync_defer(project_id, repeat, 61 if pending else 61 - (now - row["synced"]))
+	throttle = development("resync/throttle", RESYNC_THROTTLE)
+	if not force and (pending or (row["synced"] and now - row["synced"] < throttle)):
+		resync_defer(project_id, repeat, throttle + 1 if pending else throttle + 1 - (now - row["synced"]))
 		return False
 	# Stamp the throttle window even before the request completes — a
 	# slow owner shouldn't let concurrent events queue up duplicate
@@ -268,12 +462,15 @@ def request_resync(project_id, repeat=False, budget=None, force=False):
 	# live event landing after the read cancels its prune (schema_cancel).
 	pull = schema_begin(project_id, True, repeat)
 	held = schema_holdings(project_id)
+	# Fault point "hold/stock": the seconds the pull waits once it has taken
+	# stock, so a flow lands rows it did not hold before its first part.
+	development_hold("hold/stock")
 	schema = schema_fetch(project_id, peer, SCHEMA_START)
 	if not schema or schema.get("error"):
 		schema_end(project_id, pull)
 		return False
 	schema_claim(project_id, pull)
-	if not insert_schema(project_id, schema, peer, now, held, 0, SCHEMA_TIME if budget == None else budget, pull):
+	if not insert_schema(project_id, schema, peer, now, held, 0, budget, pull):
 		return False
 	schema_completed(project_id)
 	return True
@@ -314,8 +511,9 @@ def schedule_resync(e):
 	request_resync(project_id, e.data.get("repeat", True) != False)
 
 # Re-subscribe an idle project (idle_resync_age) with its owner; event_subscribe
-# is idempotent and pushes catch-up. touch() stamps the timer so this fires once
-# per window.
+# is idempotent and pushes catch-up to a member it has not sent the project to
+# within snapshot_seconds, far less than the idle age. touch() stamps the timer
+# so this fires once per window.
 def maybe_resubscribe(a, project_id):
 	user_id = a.user.identity.id if a.user else None
 	if not user_id:
@@ -331,11 +529,20 @@ def maybe_resubscribe(a, project_id):
 # --- Fractional-index rank keys (#53) ---------------------------------------
 # Evan Wallace's fractional indexing: a key is a length-prefixed integer header
 # plus a fraction, over an ASCII-sorted base-62 alphabet so SQLite BINARY order
-# matches. A reorder writes one row's key between its neighbours; append/prepend
-# step the header.
+# matches. Append and prepend step the header. Only the owner mints keys, under
+# the database's write lock (rank_transaction). A move names the object it was
+# dropped beside and takes a key in the gap next to that object's across the
+# whole project, so no other object holds it; every object that shares the
+# neighbour's key is first given one of its own. The keys a move writes go to
+# subscribers in one object/ranks event, applied as sent.
 RANK_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 RANK_HEADERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 RANK_SMALLEST = "A00000000000000000000000000"  # 'A' + 26 zeros: smallest integer header
+RANK_LENGTH = 1024  # the longest key a copy takes from its owner
+# A move that writes a key longer than RANK_SPREAD spreads its neighbours' keys
+# again (rank_respread); one object/ranks event carries at most RANK_CHUNK keys.
+RANK_SPREAD = 96
+RANK_CHUNK = 200
 
 def rank_int_length(head):
 	i = RANK_HEADERS.index(head)
@@ -421,10 +628,12 @@ def rank_midpoint(a, b):
 	return RANK_ALPHABET[da] + rank_midpoint(a[1:] if len(a) > 0 else "", None)
 
 def rank_canonical(key):
-	# True if key is a valid canonical fractional-index key, vs a legacy INTEGER
-	# rank from before #53 (read from the DB as a Starlark int, or as a numeric
-	# string). TRANSITIONAL — remove with the tolerance guards in rank_between
-	# once every host has migrated.
+	# True if key is a valid canonical fractional-index key, vs an integer rank
+	# from before keys were canonical (sent by an owner as a number, or stored
+	# by a copy as digits, rank_copy). Kept for good: a copy stores an unusable
+	# key an owner sends as an integer, so a key read back is never assumed
+	# canonical. The keys a server held before keys were canonical were rewritten
+	# by rank_rebuild.
 	if key == None or type(key) != "string" or len(key) == 0:
 		return False
 	if RANK_HEADERS.find(key[0]) < 0:
@@ -432,10 +641,13 @@ def rank_canonical(key):
 	return rank_int_length(key[0]) <= len(key)
 
 def rank_between(a, b):
-	# A key strictly between a and b (None = before-all / after-all). A legacy
-	# integer rank cannot be placed on the canonical scale, so it is treated as an
-	# open boundary; drop these two guards and rank_canonical once every rank is
-	# canonical.
+	# A key strictly between a and b (None = before-all / after-all). An integer
+	# rank cannot be placed on the canonical scale, so it is treated as an open
+	# boundary (rank_canonical).
+	# Development value "ranks/work": the rounds of work each key takes to
+	# mint, so moves and creates made at once overlap.
+	for _ in range(development("ranks/work", 0)):
+		pass
 	if not rank_canonical(a):
 		a = None
 	if not rank_canonical(b):
@@ -466,36 +678,380 @@ def rank_between(a, b):
 		return i
 	return ia + rank_midpoint(fa, None)
 
-def rank_move_key(project_id, object_id, field, target_value, scope_parent, pos):
-	# Fractional key for placing object_id at 1-based position `pos` within its
-	# scope (a status column, or a parent's children), from the neighbours either
-	# side of the drop slot. Reads only; the caller writes the one row.
-	if scope_parent != None:
-		others = mochi.db.rows("select id, rank from objects where project=? and parent=? and id!=? order by rank asc", project_id, scope_parent, object_id) or []
-	else:
-		others = mochi.db.rows("select o.id, o.rank from objects o left join \"values\" v on v.object = o.id and v.field=? where o.project=? and coalesce(v.value, '')=? and o.id!=? order by o.rank asc", field, project_id, target_value, object_id) or []
+# rank_spread(a, b, n) -> n keys strictly between a and b (None = open), in
+# order. Between two keys they are bisected, the middle one first and each half
+# the same way, so their length grows with the log of n, not with n; toward an
+# open end each steps on from the last, as an append does. Wallace's
+# generateNKeysBetween, mirrored by rankSpread in lib/web.
+def rank_spread(a, b, n):
+	if n <= 0:
+		return []
+	if n == 1:
+		return [rank_between(a, b)]
+	if b == None:
+		keys = [rank_between(a, None)]
+		for _ in range(n - 1):
+			keys.append(rank_between(keys[-1], None))
+		return keys
+	if a == None:
+		keys = [rank_between(None, b)]
+		for _ in range(n - 1):
+			keys.append(rank_between(None, keys[-1]))
+		return list(reversed(keys))
+	middle = n // 2
+	key = rank_between(a, b)
+	return rank_spread(a, key, middle) + [key] + rank_spread(key, b, n - middle - 1)
+
+# rank_valid(key) -> whether key is one a copy takes from its owner: canonical,
+# over the alphabet and no longer than RANK_LENGTH.
+def rank_valid(key):
+	return rank_canonical(key) and len(key) <= RANK_LENGTH and key.lstrip(RANK_ALPHABET) == ""
+
+# rank_copy(value) -> the key a copy stores for an object its owner sends whole
+# (a create, its answer, a sync): a valid key as it is, and anything else as an
+# integer from before keys were canonical, 0 when it is not one. The column is
+# text, so the integer is written as twenty digits, offset to be positive: such
+# keys then order as their numbers do, and before every canonical key, whose
+# first character is a letter.
+def rank_copy(value):
+	if rank_valid(value):
+		return value
+	number = max(-RANK_OFFSET, min(RANK_OFFSET - 1, safe_int(value))) + RANK_OFFSET
+	digits = str(number)
+	return "0" * (20 - len(digits)) + digits
+
+# The offset rank_copy adds to an integer key: half of twenty digits' range.
+RANK_OFFSET = 10000000000000000000
+
+# rank_rebuild() makes objects.rank the text column its keys are, for a database
+# made when it was declared an integer, and gives every object a key that is
+# not a valid one (rank_valid) - an integer from before keys were canonical,
+# or anything else - a canonical key in the place it holds in its project's
+# order: between the valid keys either side of it (rank_spread). SQLite orders
+# integers before text, so the integers come first, as they did. Objects are
+# referenced by foreign keys, so the table is not rebuilt: the column is
+# renamed, a text one added and filled, and the old one dropped, its index
+# with it.
+def rank_rebuild():
+	mochi.db.execute("alter table objects rename column rank to legacy")
+	mochi.db.execute("alter table objects add column rank text not null default ''")
+	mochi.db.execute("update objects set rank=legacy")
+	for project in mochi.db.rows("select distinct project from objects") or []:
+		rows = mochi.db.rows("select id, legacy from objects where project=? order by legacy asc, created desc, id desc", project["project"]) or []
+		run = []
+		previous = None
+		for row in list(rows) + [None]:
+			key = row["legacy"] if row else None
+			if row and not rank_valid(key):
+				run.append(row["id"])
+				continue
+			if run:
+				for object_id, fresh in zip(run, rank_spread(previous, key, len(run))):
+					mochi.db.execute("update objects set rank=? where id=?", fresh, object_id)
+				run = []
+			previous = key
+	mochi.db.execute("drop index if exists objects_rank")
+	mochi.db.execute("alter table objects drop column legacy")
+	mochi.db.execute("create index if not exists objects_rank on objects(project, rank)")
+
+# rank_transaction(object_id) -> an open transaction holding the database's
+# write lock, which a key is minted under: two moves, or a move and a create,
+# that read one gap at once would each mint the key in it. Its first statement
+# writes, so a second waits its turn there; one that read first could not write
+# once another had, and would fail. Every read and write of the mint goes
+# through it, since a statement outside it would wait on the lock it holds.
+def rank_transaction(object_id):
+	handle = mochi.db.transaction()
+	handle.execute("update objects set rank=rank where id=?", object_id)
+	return handle
+
+# version_take(versions, object_id, handle) -> the version object_id takes in the
+# change whose transaction handle is. An owner counts in an object's version
+# every change it makes to the object - its values, parent, class and key, a key
+# it unties or spreads again included - raised once in the change's own
+# transaction, and every event and answer that writes the object carries it, so
+# a copy orders two changes made in one second, and keeps a later key over an
+# earlier answer's. versions holds what the change has taken, {id: version}, so
+# each object it changes is raised once however many of its rows it writes.
+def version_take(versions, object_id, handle):
+	if object_id not in versions:
+		handle.execute("update objects set version=version+1 where id=?", object_id)
+		row = handle.row("select version from objects where id=?", object_id)
+		versions[object_id] = row["version"] if row else 0
+	return versions[object_id]
+
+def rank_neighbours(project_id, object_id, scope, pos, handle):
+	# The objects either side of 1-based position `pos` within the move's scope,
+	# as (after, before) ids, for a client that sends a position rather than the
+	# neighbour it dropped beside. They are counted in the scope rank_member
+	# holds a neighbour to - the column, the lane and the parent alike - since a
+	# neighbour counted elsewhere would be refused there, and the move would do
+	# nothing.
+	joins, conditions, joined, conditioned = rank_scope(scope)
+	others = handle.rows("select o.id as id from objects o" + joins + " where o.project=? and o.id!=?" + conditions + " order by o.rank asc, o.created desc, o.id desc", *(joined + [project_id, object_id] + conditioned)) or []
 	n = len(others)
 	if pos < 1:
 		pos = 1
 	if pos > n + 1:
 		pos = n + 1
-	before = others[pos - 2]["rank"] if pos >= 2 else None
-	after = others[pos - 1]["rank"] if (pos - 1) < n else None
-	if after == None:
-		# Appending to the end of this scope: anchor on the project-wide max so
-		# the minted key is globally unique (see rank_after_all). A pure increment
-		# of this scope's last re-mints keys that cards in other scopes still hold.
-		return rank_after_all(project_id, object_id)
-	return rank_between(before, after)
+	after = others[pos - 2]["id"] if pos >= 2 else None
+	before = others[pos - 1]["id"] if (pos - 1) < n else None
+	return after, before
 
-def rank_after_all(project_id, exclude_id):
+def rank_beside(project_id, exclude_id, key, after, handle):
+	# A key directly after (or before) `key` in the whole project's order: between
+	# it and the next key any object holds, so no other object, in any column or
+	# parent, can hold the key minted. A key minted between two neighbours of one
+	# column alone may be one a card elsewhere holds, and two cards with one key
+	# have no place between them.
+	if after:
+		row = handle.row("select min(rank) as r from objects where project=? and id!=? and rank>?", project_id, exclude_id, key)
+		return rank_between(key, row["r"] if row else None)
+	row = handle.row("select max(rank) as r from objects where project=? and id!=? and rank<?", project_id, exclude_id, key)
+	return rank_between(row["r"] if row else None, key)
+
+def rank_untie(project_id, exclude_id, anchor, ranks, versions, handle):
+	# The anchor's key, after giving each object that shares it one of its own,
+	# spread through the gap around it in the order lists show them. Each new key
+	# is appended to ranks as {id, rank, version}, the object's version raised
+	# for it (version_take). None if the anchor is not in the
+	# project, or holds a key from before keys were canonical: such a key has no
+	# place on the scale, and one minted beside it would sort after every such
+	# key and could be one another object holds.
+	row = handle.row("select rank from objects where id=? and project=?", anchor, project_id)
+	if not row or not rank_canonical(row["rank"]):
+		return None
+	key = row["rank"]
+	tied = handle.rows("select id from objects where project=? and id!=? and rank=? order by created desc, id desc", project_id, exclude_id, key) or []
+	if len(tied) < 2:
+		return key
+	low = handle.row("select max(rank) as r from objects where project=? and id!=? and rank<?", project_id, exclude_id, key)
+	high = handle.row("select min(rank) as r from objects where project=? and id!=? and rank>?", project_id, exclude_id, key)
+	keys = rank_spread(low["r"] if low else None, high["r"] if high else None, len(tied))
+	for t, k in zip(tied, keys):
+		handle.execute("update objects set rank=? where id=?", k, t["id"])
+		ranks.append({"id": t["id"], "rank": k, "version": version_take(versions, t["id"], handle)})
+		if t["id"] == anchor:
+			key = k
+	return key
+
+def move_place_check(object_id, after, before):
+	# The error a move's neighbours give, or None: each one sent is the id of
+	# another object. Whether it is still in the project is move_rank's to judge,
+	# since one deleted since the board was read leaves the other.
+	for anchor in [after, before]:
+		if anchor == None or anchor == "":
+			continue
+		if type(anchor) != "string" or anchor == object_id:
+			return {"key": "errors.invalid_value"}
+	return None
+
+# rank_scope(scope) -> (joins, conditions, join arguments, condition arguments):
+# the SQL that keeps, of the objects o of a statement, those in a move's scope
+# (see move_rank). The column or the lane for no value holds, beside the
+# objects with none, those whose value no option of the field has for the
+# moved object's class (scope's class), as clients draw them there: a deleted
+# option's, or another class's.
+def rank_scope(scope):
+	joins = ""
+	conditions = ""
+	joined = []
+	conditioned = []
+	for field, value, alias in [(scope["field"], scope["value"], "c"), (scope["lane"], scope["row"], "l")]:
+		if not field:
+			continue
+		joins += " left join \"values\" " + alias + " on " + alias + ".object=o.id and " + alias + ".field=?"
+		joined.append(field)
+		if value:
+			conditions += " and coalesce(" + alias + ".value, '')=?"
+			conditioned.append(value)
+		else:
+			conditions += (" and (coalesce(" + alias + ".value, '')='' or (exists (select 1 from fields f where f.project=o.project and f.class=? and f.id=? and f.fieldtype='enumerated')"
+				+ " and not exists (select 1 from options n where n.project=o.project and n.class=? and n.field=? and n.id=" + alias + ".value)))")
+			conditioned += [scope["class"], field, scope["class"], field]
+	if scope["parent"] != None:
+		conditions += " and o.parent=?"
+		conditioned.append(scope["parent"])
+	return joins, conditions, joined, conditioned
+
+# rank_member(project_id, anchor, scope, handle) -> whether anchor is an object of
+# the project in the move's scope: a neighbour moved to another column, lane or
+# parent since the board was read is no neighbour there.
+def rank_member(project_id, anchor, scope, handle):
+	joins, conditions, joined, conditioned = rank_scope(scope)
+	return handle.exists("select 1 from objects o" + joins + " where o.id=? and o.project=?" + conditions, *(joined + [anchor, project_id] + conditioned))
+
+# rank_edge(project_id, object_id, key, scope, after, handle) -> a key past the
+# project's last (after) or below its first, when the anchor holding key is the
+# last or first object of the move's scope; else None. A drop at a column's end
+# beside its last card would otherwise take the gap to the next key in the
+# whole project, usually another column's, and each such drop halves it, so a
+# column appended to grows its keys by a character every six or so drops. None
+# too when the project's end holds a key no owner mints, which has no place on
+# the scale.
+def rank_edge(project_id, object_id, key, scope, after, handle):
+	joins, conditions, joined, conditioned = rank_scope(scope)
+	beyond = " and o.rank>?" if after else " and o.rank<?"
+	if handle.exists("select 1 from objects o" + joins + " where o.project=? and o.id!=?" + beyond + conditions, *(joined + [project_id, object_id, key] + conditioned)):
+		return None
+	if after:
+		row = handle.row("select max(rank) as r from objects where project=? and id!=?", project_id, object_id)
+	else:
+		row = handle.row("select min(rank) as r from objects where project=? and id!=? and typeof(rank)='text'", project_id, object_id)
+	edge = row["r"] if row else None
+	if not rank_valid(edge):
+		return None
+	return rank_between(edge, None) if after else rank_between(None, edge)
+
+# rank_bound(key) -> whether a spread of keys may stand beside key: none, an
+# integer from before keys were canonical, a key a copy takes, or text that
+# sorts below or above every such key. Anything else, a key past RANK_LENGTH or
+# off the alphabet, cannot be bisected, and is spread over itself.
+def rank_bound(key):
+	if key == None or type(key) != "string":
+		return True
+	return rank_valid(key) or key < "A" or key >= "{"
+
+# rank_crowded(key) -> whether a spread must reach past key, the first key beyond
+# one side of its window: one that cannot be bisected (rank_bound), or one past
+# half of RANK_SPREAD, which lies among the long keys the drops grew there, so a
+# spread stopping at it would be as long.
+def rank_crowded(key):
+	if key == None or type(key) != "string":
+		return False
+	return not rank_bound(key) or len(key) > development("ranks/spread", RANK_SPREAD) // 2
+
+# rank_respread(project_id, ranks, versions, handle): when a key in ranks, the
+# keys a move wrote as {id, rank, version}, is past RANK_SPREAD, give the
+# objects around it new keys spread evenly through a wider gap, in the order
+# lists show them (rank asc, created desc, id desc), so none is past half of
+# RANK_SPREAD. Repeated drops into one gap halve it each time, and a key there
+# grows by a character every six or so; past RANK_LENGTH a copy takes none, and
+# would show the object first. Each long key is spread around on its own, since
+# a move's keys may lie far apart - a neighbour's untie beside one, the moved
+# object at the project's end - and the objects between them need no new keys.
+# The objects taken are those holding the key and eight either side, a side
+# doubling while the key just past it is crowded (rank_crowded), so a cluster
+# of long keys on one side does not widen the other, and both doubling while
+# the spread is still too long; a side stops at the project's end. Each key
+# rewritten is added to ranks, or replaces the one there for its object, with
+# the object's version raised for it (version_take). Runs in the move's
+# transaction (rank_transaction).
+def rank_respread(project_id, ranks, versions, handle):
+	longest = development("ranks/spread", RANK_SPREAD)
+	limit = longest // 2
+	for key in sorted([r["rank"] for r in ranks if type(r["rank"]) == "string" and len(r["rank"]) > longest]):
+		# An earlier key's spread may have taken this one too.
+		middle = handle.rows("select id, rank from objects where project=? and rank=? order by created desc, id desc", project_id, key) or []
+		if not middle:
+			continue
+		lower = 8
+		upper = 8
+		window = None
+		spread = None
+		for _ in range(64):
+			below = handle.rows("select id, rank from objects where project=? and rank<? order by rank desc, created asc, id asc limit ?", project_id, key, lower + 1) or []
+			above = handle.rows("select id, rank from objects where project=? and rank>? order by rank asc, created desc, id desc limit ?", project_id, key, upper + 1) or []
+			low = below[lower]["rank"] if len(below) > lower else None
+			high = above[upper]["rank"] if len(above) > upper else None
+			widen = rank_crowded(low)
+			deepen = rank_crowded(high)
+			if not widen and not deepen:
+				window = list(reversed(below[:lower])) + list(middle) + list(above[:upper])
+				spread = rank_spread(low if rank_valid(low) else None, high if rank_valid(high) else None, len(window))
+				if (low == None and high == None) or max([len(k) for k in spread]) <= limit:
+					break
+				widen = low != None
+				deepen = high != None
+			if widen:
+				lower *= 2
+			if deepen:
+				upper *= 2
+		if not window:
+			continue
+		written = {}
+		for i, r in enumerate(ranks):
+			written[r["id"]] = i
+		for o, k in zip(window, spread):
+			if o["rank"] == k:
+				continue
+			handle.execute("update objects set rank=? where id=?", k, o["id"])
+			version = version_take(versions, o["id"], handle)
+			if o["id"] in written:
+				ranks[written[o["id"]]]["rank"] = k
+				ranks[written[o["id"]]]["version"] = version
+			else:
+				written[o["id"]] = len(ranks)
+				ranks.append({"id": o["id"], "rank": k, "version": version})
+
+# rank_broadcast(project_id, ranks, now, user_id, events): add to events, for
+# events_commit, the object/ranks events that tell subscribers the keys a move
+# wrote, at most RANK_CHUNK in each, with the owner's time for the move. Each
+# entry carries its object's version, and a copy holding a later change of the
+# object skips it.
+def rank_broadcast(project_id, ranks, now, user_id, events):
+	chunk = development("ranks/chunk", RANK_CHUNK)
+	for start in range(0, len(ranks), chunk):
+		events.append({"event": "object/ranks", "data": {
+			"project": project_id, "ranks": ranks[start:start + chunk], "user": user_id, "updated": now,
+		}})
+
+# move_rank(project_id, object_id, scope, place, moved, versions, handle) ->
+# every key the move writes, as {id, rank, version} rows: object_id's, any a
+# neighbour's tie took and any spread again around them, each with its
+# object's version for the move (version_take). scope is where the move puts
+# the object, as {"field", "value", "lane", "row", "parent", "class"}: the
+# board's field and the value it takes there, its lane field and that value,
+# each "" where the move names none, the parent whose children it goes among,
+# None for none, and the object's class, whose options say which values the
+# column or lane for no value holds (rank_scope). place holds after and
+# before, the objects it was dropped directly
+# after and before, and the key goes beside the first of them still in that
+# scope: one deleted or moved elsewhere since the board was read leaves the
+# other. Beside the scope's last object, or above its first, it goes past the
+# project's last key or below its first (rank_edge), but only when the drop
+# named no neighbour on the far side: a list that draws other scopes' objects
+# between its own, a filtered or grouped one, sends both, and the object goes
+# between them. A client that predates them sends rank, a 1-based position
+# within scope. With no neighbour, a move to another column (moved) goes to
+# the end, and anything else keeps its key. Every read and write is the move's
+# transaction's (handle).
+def move_rank(project_id, object_id, scope, place, moved, versions, handle):
+	# Fault point "fail/mint": the key cannot be minted, and the move fails.
+	if development("fail/mint", False):
+		fail("the key is not minted by the fault point fail/mint")
+	after = place.get("after") or None
+	before = place.get("before") or None
+	rank = place.get("rank")
+	if after == None and before == None and rank != None:
+		after, before = rank_neighbours(project_id, object_id, scope, int(rank), handle)
+		if after == None and before == None:
+			moved = True
+	ranks = []
+	key = None
+	for anchor, beside, far in [(after, True, before), (before, False, after)]:
+		if anchor == None or not rank_member(project_id, anchor, scope, handle):
+			continue
+		found = rank_untie(project_id, object_id, anchor, ranks, versions, handle)
+		if found != None:
+			key = (rank_edge(project_id, object_id, found, scope, beside, handle) if far == None else None) or rank_beside(project_id, object_id, found, beside, handle)
+			break
+	if key == None and moved:
+		key = rank_after_all(project_id, object_id, handle)
+	if key != None:
+		handle.execute("update objects set rank=? where id=?", key, object_id)
+		ranks.append({"id": object_id, "rank": key, "version": version_take(versions, object_id, handle)})
+	rank_respread(project_id, ranks, versions, handle)
+	return ranks
+
+def rank_after_all(project_id, exclude_id, handle):
 	# Anchor on the project-wide max, not a per-scope max: departed cards keep
 	# their keys, so a per-scope increment can re-mint one (#53). Project max >=
 	# any scope's last.
 	if exclude_id != None:
-		row = mochi.db.row("select max(rank) as r from objects where project=? and id!=?", project_id, exclude_id)
+		row = handle.row("select max(rank) as r from objects where project=? and id!=?", project_id, exclude_id)
 	else:
-		row = mochi.db.row("select max(rank) as r from objects where project=?", project_id)
+		row = handle.row("select max(rank) as r from objects where project=?", project_id)
 	return rank_between(row["r"] if (row and row["r"]) else None, None)
 
 def database_upgrade(version):
@@ -547,6 +1103,51 @@ def database_upgrade(version):
 		# creator, so its rows stay the object's.
 		attachment_schema_kind()
 		mochi.db.execute("update attachments set kind='comment' where object in (select id from comments) and object not in (select id from objects)")
+	if version == 11:
+		# A level is a ceiling (access_ceiling). Each subject an earlier
+		# access/set or create gave one allow is re-set at the highest level it
+		# is allowed, so a group's, "+"'s or "*"'s broader grant no longer
+		# reaches it.
+		for row in mochi.db.rows("select id from projects where owner=1") or []:
+			access_rewrite("project/" + row["id"])
+	if version == 12:
+		# The key index leads with the project: a move reads the gap beside a key
+		# within one project, and the list reads one project in key order. With
+		# the rank alone, each read scanned the project's rows.
+		mochi.db.execute("drop index if exists objects_rank")
+		mochi.db.execute("create index if not exists objects_rank on objects(project, rank)")
+	if version == 13:
+		# Each object counts the changes its owner makes to it (version_take),
+		# which every event and answer that writes the object carries, so a
+		# copy orders two changes made in one second and a key re-spread
+		# after an answer was read. Rows from before start at none.
+		if "version" not in [c["name"] for c in mochi.db.table("objects")]:
+			mochi.db.execute("alter table objects add column version integer not null default 0")
+		# A group's "No access" is one "*" deny, which core takes as a veto over
+		# every group's grant on the project (access_ceiling).
+		for row in mochi.db.rows("select id from projects where owner=1") or []:
+			access_veto("project/" + row["id"])
+	if version == 14:
+		# When each subscriber was last sent the whole project, so a repeated
+		# subscribe inside snapshot_seconds is not answered with another
+		# (event_subscribe). Rows from before were sent none.
+		if "sent" not in [c["name"] for c in mochi.db.table("subscribers")]:
+			mochi.db.execute("alter table subscribers add column sent integer not null default 0")
+	if version == 15:
+		# objects.rank holds fractional-index keys, text, but was declared an
+		# integer; the keys from before keys were canonical become canonical
+		# ones in the order they had (rank_rebuild).
+		if [c["type"].lower() for c in mochi.db.table("objects") if c["name"] == "rank"] != ["text"]:
+			rank_rebuild()
+	if version == 16:
+		# A view's own columns of a list ("class", "id"), apart from its
+		# fields, so a field whose id is "class" or "id" no longer switches
+		# them on; and the name of a request's repository, so a member who does
+		# not hold the repository still sees what it names.
+		if "show" not in [c["name"] for c in mochi.db.table("views")]:
+			mochi.db.execute("alter table views add column show text not null default ''")
+		if "name" not in [c["name"] for c in mochi.db.table("requests")]:
+			mochi.db.execute("alter table requests add column name text not null default ''")
 
 # Create database with all 18 tables
 def database_create():
@@ -571,12 +1172,14 @@ def database_create():
 	)""")
 	mochi.db.execute("create index if not exists projects_fingerprint on projects(fingerprint)")
 
-	# 2. subscribers - subscribers to owned projects
+	# 2. subscribers - subscribers to owned projects, and on a replica its
+	# owner's roster
 	mochi.db.execute("""create table if not exists subscribers (
 		project text not null references projects(id),
 		id text not null,
 		name text not null default '',
 		subscribed integer not null,
+		sent integer not null default 0,
 		primary key (project, id)
 	)""")
 	mochi.db.execute("create index if not exists subscribers_id on subscribers(id)")
@@ -645,7 +1248,8 @@ def database_create():
 	)""")
 	mochi.db.execute("create index if not exists options_field on options(project, class, field)")
 
-	# 7. views - board and list configurations
+	# 7. views - board and list configurations; show lists the columns of its
+	# own a list view draws ("class", "id"), apart from the fields it shows
 	mochi.db.execute("""create table if not exists views (
 		project text not null references projects(id),
 		id text not null,
@@ -658,6 +1262,7 @@ def database_create():
 		direction text not null default 'asc',
 		rank integer not null default 0,
 		border text not null default '',
+		show text not null default '',
 		primary key (project, id)
 	)""")
 	mochi.db.execute("create index if not exists views_project on views(project)")
@@ -689,16 +1294,17 @@ def database_create():
 		class text not null,
 		number integer not null,
 		parent text not null default '',
-		rank integer not null default 0,
 		created integer not null,
 		updated integer not null,
+		version integer not null default 0,
+		rank text not null default '',
 		foreign key (project, class) references classes(project, id)
 	)""")
 	mochi.db.execute("create index if not exists objects_project on objects(project)")
 	mochi.db.execute("create index if not exists objects_class on objects(project, class)")
 	mochi.db.execute("create index if not exists objects_number on objects(project, number)")
 	mochi.db.execute("create index if not exists objects_parent on objects(parent)")
-	mochi.db.execute("create index if not exists objects_rank on objects(rank)")
+	mochi.db.execute("create index if not exists objects_rank on objects(project, rank)")
 	mochi.db.execute("create index if not exists objects_created on objects(created)")
 	mochi.db.execute("create index if not exists objects_updated on objects(updated)")
 
@@ -763,7 +1369,9 @@ def database_create():
 	)""")
 	mochi.db.execute("create index if not exists watchers_user on watchers(user)")
 
-	# 16. requests - merge requests (and future request types) attached to objects
+	# 16. requests - merge requests (and future request types) attached to
+	# objects; name is the name of the repository the request names, as its
+	# creator's server knew it
 	mochi.db.execute("""create table if not exists requests (
 		id text primary key,
 		object text not null references objects(id),
@@ -776,7 +1384,8 @@ def database_create():
 		description text not null default '',
 		draft integer not null default 0,
 		created integer not null,
-		updated integer not null
+		updated integer not null,
+		name text not null default ''
 	)""")
 	mochi.db.execute("create index if not exists requests_object on requests(object)")
 
@@ -791,7 +1400,7 @@ def database_create():
 	attachment_schema_kind()
 
 # Row write helpers: merge upserts, set partially updates, remove deletes.
-# set/remove/rekey take a raw WHERE clause (no "where" keyword) + args. handle
+# set/remove take a raw WHERE clause (no "where" keyword) + args. handle
 # is an open
 # mochi.db.transaction(); statements without it are outside that transaction.
 #
@@ -799,6 +1408,12 @@ def database_create():
 # checked in the same statement: a pull's part names the parent a row's foreign
 # key needs, and a purge beside it could remove that parent between a separate
 # check and the write.
+#
+# Each answers whether it wrote. One whose values include a list, a tuple or a
+# dict writes nothing: core spreads a sequence over the placeholders, so a
+# peer's array (decoded as a tuple, a json.decode'd one as a list) in a row
+# would shift every value after it into the next column, the project's
+# included, and land the row in another project.
 def row_merge(table, keys, row, handle=None, guard=None):
 	cols = list(row)
 	fields = [c for c in cols if c not in keys]
@@ -809,41 +1424,54 @@ def row_merge(table, keys, row, handle=None, guard=None):
 		params = params + list(guard[1])
 	else:
 		values = "values (" + ", ".join(["?" for c in cols]) + ")"
+	if not flat(table, params):
+		return False
 	sql = "insert into \"" + table + "\" (" + ", ".join(["\"" + c + "\"" for c in cols]) + ") " + values + " on conflict (" + ", ".join(["\"" + k + "\"" for k in keys]) + ") " + conflict
 	if handle:
 		handle.execute(sql, *params)
 	else:
 		mochi.db.execute(sql, *params)
+	return True
 
-def row_set(table, where, args, updates):
+def row_set(table, where, args, updates, handle=None):
 	fields = list(updates)
-	mochi.db.execute("update \"" + table + "\" set " + ", ".join(["\"" + c + "\"=?" for c in fields]) + " where (" + where + ")", *([updates[c] for c in fields] + list(args)))
+	params = [updates[c] for c in fields] + list(args)
+	if not flat(table, params):
+		return False
+	(handle or mochi.db).execute("update \"" + table + "\" set " + ", ".join(["\"" + c + "\"=?" for c in fields]) + " where (" + where + ")", *params)
+	return True
 
 def row_remove(table, where, args, handle=None):
+	if not flat(table, args):
+		return False
 	sql = "delete from \"" + table + "\" where (" + where + ")"
 	if handle:
 		handle.execute(sql, *args)
 	else:
 		mochi.db.execute(sql, *args)
+	return True
 
-def row_rekey(table, where, args, newkeys):
-	fields = list(newkeys)
-	mochi.db.execute("update \"" + table + "\" set " + ", ".join(["\"" + c + "\"=?" for c in fields]) + " where (" + where + ")", *([newkeys[c] for c in fields] + list(args)))
+# flat(table, parameters) -> whether every parameter binds one placeholder: none
+# is a list, a tuple or a dict. One that is not is logged and the statement
+# refused.
+def flat(table, parameters):
+	for value in parameters:
+		if type(value) in ("list", "tuple", "dict"):
+			mochi.log.debug("Refusing a write to %s: a %s parameter", table, type(value))
+			return False
+	return True
 
 def object_merge(row, guard=None):
 	row_merge("objects", ["id"], row, None, guard)
 
-def object_set(object_id, updates):
-	row_set("objects", "id=?", [object_id], updates)
+def object_set(object_id, updates, handle=None):
+	row_set("objects", "id=?", [object_id], updates, handle)
 
-def object_remove(object_id):
-	mochi.db.execute("delete from objects where id=?", object_id)
-
-def value_merge(object_id, field, value):
-	mochi.db.execute("insert into \"values\" ( object, field, value ) values ( ?, ?, ? ) on conflict ( object, field ) do update set value=excluded.value", object_id, field, value)
-
-def value_remove(object_id, field):
-	mochi.db.execute("delete from \"values\" where object=? and field=?", object_id, field)
+def value_merge(object_id, field, value, handle=None):
+	if not flat("values", [object_id, field, value]):
+		return False
+	(handle or mochi.db).execute("insert into \"values\" ( object, field, value ) values ( ?, ?, ? ) on conflict ( object, field ) do update set value=excluded.value", object_id, field, value)
+	return True
 
 def comment_merge(row, guard=None):
 	row_merge("comments", ["id"], row, None, guard)
@@ -863,7 +1491,7 @@ def object_bound(project_id, object_id):
 	owner's answer into the local replica by object id alone; an owner who
 	mints an id colliding with one of our own projects' objects could
 	otherwise have our own update rewrite or delete that row."""
-	return bool(object_id) and mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id)
+	return type(object_id) == "string" and object_id != "" and mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id)
 
 # An object or comment id is also foreign when the other table holds it, in any
 # project: attachments and everything else keyed on a bare id would treat the
@@ -955,14 +1583,22 @@ def purge_project(project_id):
 	# Attachments next: they are addressed through the comment and object rows
 	# below, so clearing them afterwards finds nothing. Mirrors purge_crm.
 	delete_project_comment_attachments(project_id)
-	for obj in (mochi.db.rows("select id from objects where project=?", project_id) or []):
-		attachment_clear(obj["id"])
+	objects = [obj["id"] for obj in (mochi.db.rows("select id from objects where project=?", project_id) or [])]
+	for object_id in objects:
+		attachment_clear(object_id)  # attachment-ok: callers purge a project its owner deleted, or a replica the project withdrew (sender is the project)
+	# The notifications about its items, which would link to a page that is
+	# gone, and those filed under the project itself before they were filed by
+	# item.
+	notifications_forget(objects + [project_id])
 	# The rows go in one transaction. A part a pull applies beside the purge
 	# then lands wholly before it, and goes with the rest, or wholly after,
 	# where every row it writes needs a parent that is gone (schema_merge's
 	# guards) and is not written. Interleaved, a child landing between its own
 	# table's delete and its parent's made the parent's fail on its foreign key.
 	# The attachments a part stored after the clearing above go here too.
+	# Fault point "hold/purge": the seconds the purge waits before its
+	# transaction, so a flow lands a part of a pull there.
+	development_hold("hold/purge")
 	handle = mochi.db.transaction()
 	handle.execute("delete from holdings where project=?", project_id)
 	handle.execute("delete from attachments where entity!='' and ((kind='object' and object in (select id from objects where project=?)) or (kind='comment' and object in (select c.id from comments c join objects o on o.id=c.object where o.project=?)))", project_id, project_id)
@@ -999,17 +1635,40 @@ def safe_int(value, default=0):
 	return int(s) if decimal(s) else default
 
 def check_length(value, max_len):
-	"""Return True if value is a string exceeding max_len."""
-	return value != None and len(str(value)) > max_len
+	"""Return True if value is longer than max_len characters. A Starlark len()
+	counts bytes, which would refuse a name in Chinese at a third of the
+	length a Latin one may have."""
+	return value != None and text_length(str(value)) > max_len
 
-# Read the user's BCP 47 language tag, or "en" if unset / anonymous
+# text_length(text) -> how many characters text holds, as a limit stated to
+# users counts them.
+def text_length(text):
+	return len(list(text.codepoints()))
+
+# text_cut(text, length) -> text cut to at most length characters, never
+# inside one: a Starlark slice counts bytes, and in any script but Latin ends
+# inside a character, which every surface then shows as a replacement mark. A
+# core before mochi.text.cut takes the first length code points, which lie
+# within the first four times as many bytes.
+def text_cut(text, length):
+	if hasattr(mochi.text, "cut"):
+		return mochi.text.cut(text, length)
+	return "".join(list(text[:4 * length].codepoints())[:length])
+
+# user_language(a) -> the user's BCP 47 language tag, lower-cased, as core
+# resolves its own labels: the chosen language, else, for a user on automatic
+# detection ("auto" or none chosen), the one their interface last used, else
+# "en". A template written in another language stays in it for good.
 def user_language(a):
+	if hasattr(mochi.app, "language"):
+		return mochi.app.language()
 	if not a.user:
 		return "en"
-	pref = a.user.preference.get("language")
-	if not pref:
-		return "en"
-	return str(pref).strip().lower()
+	for name in ["language", "last_language"]:
+		value = str(a.user.preference.get(name) or "").strip().lower()
+		if value and value != "auto":
+			return value
+	return "en"
 
 # Strip the trailing hyphen-separated subtag. Mirrors core's strip_subtag.
 def strip_subtag(lang):
@@ -1018,15 +1677,24 @@ def strip_subtag(lang):
 		return ""
 	return lang[:i]
 
-# Build the BCP 47 fallback chain for a language tag. Mirrors core's
-# language_fallbacks (lower-cased, parents stripped one subtag at a time,
-# always ending with "en"). The resolver caller skips uninstalled tags.
+# Build the BCP 47 fallback chain for a language tag, as core resolves its own
+# labels (language_fallbacks in core/server/labels.go): the tag, then the
+# catalogue core redirects a variant to where stripping a subtag would not reach
+# it (zh-hk and yue read zh-hant, es-ar reads es-419, nn reads nb), then parents
+# one subtag at a time, always ending with "en". The resolver caller skips
+# uninstalled tags. redirects is core's variant_redirects;
+# claude/scripts/test_i18n_glossary.py holds the two together.
 def language_fallbacks(lang):
+	redirects = {"en-ph": "en-us", "zh-hk": "zh-hant", "yue": "zh-hant", "es-ar": "es-419", "nn": "nb"}
 	lang = lang.strip().lower() if lang else ""
 	if lang == "" or lang == "en":
 		return ["en"]
 	chain = [lang]
-	parent = strip_subtag(lang)
+	parent = lang
+	if lang in redirects:
+		parent = redirects[lang]
+		chain.append(parent)
+	parent = strip_subtag(parent)
 	for _ in range(8):
 		if parent == "" or parent == "en":
 			break
@@ -1155,7 +1823,7 @@ def apply_template(project_id, template_id, data=None, lang="en", handle=None):
 
 	# Create views
 	for i, v in enumerate(data.get("views", [])):
-		row_merge("views", ["project", "id"], {"project": project_id, "id": v["id"], "name": substitute_labels(v["name"], labels), "viewtype": v.get("viewtype", "board"), "filter": v.get("filter", ""), "columns": v.get("columns", ""), "rows": v.get("rows", ""), "sort": v.get("sort", ""), "direction": v.get("direction", "asc"), "rank": i, "border": v.get("border", "")}, handle)
+		row_merge("views", ["project", "id"], {"project": project_id, "id": v["id"], "name": substitute_labels(v["name"], labels), "viewtype": v.get("viewtype", "board"), "filter": v.get("filter", ""), "columns": v.get("columns", ""), "rows": v.get("rows", ""), "sort": v.get("sort", ""), "direction": v.get("direction", "asc"), "rank": i, "border": v.get("border", ""), "show": view_show(v.get("show")) or ""}, handle)
 		# Add view classes if specified
 		for vclass in v.get("classes", []):
 			row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": v["id"], "class": vclass}, handle)
@@ -1258,7 +1926,7 @@ def design_export(project_id):
 
 	# Read views
 	views = []
-	view_rows = mochi.db.rows("select id, name, viewtype, filter, columns, rows, sort, direction, rank, border from views where project=? order by rank", project_id) or []
+	view_rows = mochi.db.rows("select id, name, viewtype, filter, columns, rows, sort, direction, rank, border, show from views where project=? order by rank", project_id) or []
 	# Batch-fetch view classes and fields
 	all_view_classes = mochi.db.rows("select vc.view as view, vc.class as class from view_classes vc join classes c on c.project=vc.project and c.id=vc.class where vc.project=? order by c.rank", project_id) or []
 	vc_map = {}
@@ -1286,6 +1954,8 @@ def design_export(project_id):
 			view["direction"] = v["direction"]
 		if v["border"]:
 			view["border"] = v["border"]
+		if v["show"]:
+			view["show"] = v["show"]
 		vf = vf_map.get(v["id"], [])
 		if vf:
 			view["fields"] = ",".join(vf)
@@ -1317,12 +1987,15 @@ def action_design_export(a):
 
 # Replace a project's design with data; deletes run in foreign-key order.
 # template_id resolves {labels.X} placeholders; literal names pass through
-# unchanged.
-def design_replace(project_id, data, lang, template_id):
+# unchanged. Within the caller's transaction (handle) every statement goes
+# through it and the caller commits; else the replacement is its own.
+def design_replace(project_id, data, lang, template_id, handle=None):
 	# One transaction, so a failure between the deletes and apply_template leaves
 	# the old design in place. An uncommitted handle rolls back when the thread
 	# tears down.
-	handle = mochi.db.transaction()
+	own = handle == None
+	if own:
+		handle = mochi.db.transaction()
 	row_remove("view_fields", "project=?", [project_id], handle)
 	row_remove("view_classes", "project=?", [project_id], handle)
 	row_remove("views", "project=?", [project_id], handle)
@@ -1338,13 +2011,64 @@ def design_replace(project_id, data, lang, template_id):
 		if row["id"] not in keep:
 			row_remove("classes", "project=? and id=?", [project_id, row["id"]], handle)
 	apply_template(project_id, template_id, data, lang, handle)
-	handle.commit()
+	if own:
+		handle.commit()
+
+# The values the single-item actions allow for a field's type, a view's type and
+# a view's sort direction, which an imported design is held to as well.
+FIELD_TYPES = ["text", "number", "date", "enumerated", "user", "object", "checkbox", "checklist"]
+VIEW_TYPES = ["board", "list"]
+DIRECTIONS = ["asc", "desc"]
+
+# Every column of a field row, in the order design_dump, the schema's parts and
+# the sync batch carry them: the class and id, then the attributes, which a
+# replica reduces on the way in (field_row) to text (FIELD_TEXT) or a whole
+# number (FIELD_NUMBER).
+FIELD_COLUMNS = ["class", "id", "name", "fieldtype", "flags", "multi", "rank", "card", "position", "rows", "min", "max", "pattern", "minlength", "maxlength", "prefix", "suffix", "format"]
+FIELD_TEXT = ["name", "fieldtype", "flags", "position", "min", "max", "pattern", "prefix", "suffix", "format"]
+FIELD_NUMBER = ["multi", "rank", "card", "rows", "minlength", "maxlength"]
+
+# The string attributes of each part of a design, which the database refuses as
+# a list or a dict part-way through design_replace.
+DESIGN_TEXT = {
+	"classes": ["requests", "title"],
+	"fields": ["flags", "position", "min", "max", "pattern", "prefix", "suffix", "format"],
+	"options": ["colour", "icon"],
+	"views": ["filter", "columns", "rows", "sort", "border", "fields", "show"],
+}
+
+# The columns of its own a list view may draw besides its fields (views.show),
+# by the names the clients use for them.
+VIEW_SHOW = ["class", "id"]
+
+# view_show(value) -> the show list a view's show attribute holds, as stored
+# (VIEW_SHOW's names, comma-separated, each once), or None for a value that is
+# not one: text naming anything else.
+def view_show(value):
+	if value == None or value == "":
+		return ""
+	if type(value) != "string":
+		return None
+	names = [name.strip() for name in value.split(",") if name.strip()]
+	for name in names:
+		if name not in VIEW_SHOW:
+			return None
+	return ",".join([name for name in VIEW_SHOW if name in names])
+
+# design_text(item, part) -> whether every string attribute of part that item
+# carries is a string.
+def design_text(item, part):
+	for key in DESIGN_TEXT[part]:
+		if item.get(key) != None and type(item[key]) != "string":
+			return False
+	return True
 
 # design_id: is value an id the design editor could have produced? Ids are
-# URL segments and members of the comma-separated view lists, so only what
-# structural_id emits is admissible; anything else breaks a route or a list.
+# URL segments and members of the comma-separated view lists, so only what a
+# structural id may hold is admissible (structural_valid): anything else breaks
+# a route or a list.
 def design_id(value):
-	return type(value) == "string" and len(value) > 0 and len(value) <= 100 and structural_id(value) == value
+	return structural_valid(value)
 
 # design_integer: an absent or integer attribute. A string in an integer
 # column lands by affinity or aborts the replace mid-transaction.
@@ -1366,16 +2090,21 @@ def design_invalid(data):
 	for c in data.get("classes", []):
 		if type(c) != "dict" or not design_id(c.get("id")) or type(c.get("name")) != "string":
 			return "errors.invalid_design"
-		if not design_integer(c.get("rank")):
+		if not design_integer(c.get("rank")) or not design_text(c, "classes"):
 			return "errors.invalid_design"
 	for parents in data.get("hierarchy", {}).values():
 		if type(parents) not in ["list", "tuple"]:
 			return "errors.invalid_design"
+		for parent in parents:
+			if type(parent) != "string":
+				return "errors.invalid_design"
 	for fields in data.get("fields", {}).values():
 		if type(fields) not in ["list", "tuple"]:
 			return "errors.invalid_design"
 		for f in fields:
 			if type(f) != "dict" or not design_id(f.get("id")) or type(f.get("name")) != "string":
+				return "errors.invalid_design"
+			if f.get("fieldtype", "text") not in FIELD_TYPES or not design_text(f, "fields"):
 				return "errors.invalid_design"
 			for key in ["rank", "multi", "card", "rows", "minlength", "maxlength"]:
 				if not design_integer(f.get(key)):
@@ -1389,16 +2118,18 @@ def design_invalid(data):
 			for opt in field_options:
 				if type(opt) != "dict" or not design_id(opt.get("id")) or type(opt.get("name")) != "string":
 					return "errors.invalid_design"
-				if not design_integer(opt.get("rank")):
+				if not design_integer(opt.get("rank")) or not design_text(opt, "options"):
 					return "errors.invalid_design"
 	for v in data.get("views", []):
 		if type(v) != "dict" or not design_id(v.get("id")) or type(v.get("name")) != "string":
 			return "errors.invalid_design"
-		if not design_integer(v.get("rank")):
+		if not design_integer(v.get("rank")) or not design_text(v, "views"):
+			return "errors.invalid_design"
+		if v.get("viewtype", "board") not in VIEW_TYPES or v.get("direction", "asc") not in DIRECTIONS:
 			return "errors.invalid_design"
 		if type(v.get("classes", [])) not in ["list", "tuple"]:
 			return "errors.invalid_design"
-		if type(v.get("fields", "")) != "string":
+		if view_show(v.get("show")) == None:
 			return "errors.invalid_design"
 	return None
 
@@ -1517,15 +2248,19 @@ def action_design_import(a):
 
 	return {"data": {"success": True}}
 
-# Collect an object's (or, with kind "comment", a comment's) attachments with
-# base64 bytes for export; one whose bytes cannot be read is skipped rather
-# than failing the export.
-def export_attachments(object_id, project_id, frm, entries, kind="object"):
+# Collect an object's (or, with kind "comment", a comment's) attachments for
+# export, each naming its archive entry and its size, which the import holds
+# the entry to. One whose bytes cannot be read (a remote copy whose pull failed
+# or is backing off) is not exported, and is listed in skipped, {id, name},
+# for the manifest to name, rather than failing the export.
+def export_attachments(object_id, project_id, frm, entries, kind="object", skipped=None):
 	result = []
 	for att in attachment_list(object_id, project_id, kind) or []:
 		name = "files/" + att["id"]
 		entry = attachment_entry(att["id"], name, frm)
 		if entry == None:
+			if skipped != None:
+				skipped.append({"id": att["id"], "name": att["name"]})
 			continue
 		entries.append(entry)
 		result.append({
@@ -1534,12 +2269,15 @@ def export_attachments(object_id, project_id, frm, entries, kind="object"):
 			"caption": att.get("caption", ""),
 			"description": att.get("description", ""),
 			"entry": name,
+			"size": att["size"],
 		})
 	return result
 
 # Warm the local attachment cache for a remote project before data/export:
 # pulling every attachment over P2P cannot fit one action's time budget. Runs up
-# to 20 seconds and reports how many remain; callers loop until zero.
+# to 20 seconds and reports how many remain, and how many of those it tried it
+# could not fetch (failed), which the export then leaves out; callers loop
+# until none remain.
 def action_data_export_warm(a):
 
 	project_id, project = require_project(a, "view")
@@ -1555,16 +2293,19 @@ def action_data_export_warm(a):
 				identifiers.append(att["id"])
 
 	start = mochi.time.now()
+	failed = 0
 	for i, identifier in enumerate(identifiers):
 		# Under the Android client's 30-second read timeout.
 		if mochi.time.now() - start > 20:
-			return {"data": {"attachments": len(identifiers), "remaining": len(identifiers) - i}}
-		attachment_fetch(identifier, a.user.identity.id)
+			return {"data": {"attachments": len(identifiers), "remaining": len(identifiers) - i, "failed": failed}}
+		if not attachment_fetch(identifier, a.user.identity.id):
+			failed += 1
 
-	return {"data": {"attachments": len(identifiers), "remaining": 0}}
+	return {"data": {"attachments": len(identifiers), "remaining": 0, "failed": failed}}
 
-# Export the project's data as JSON (format 2) with a design snapshot, so the
-# file alone reproduces the project. Watchers are not included. Objects whose
+# Export the project's data as a format 3 archive: a manifest.json holding a
+# design snapshot and the data, with each attachment's bytes as an entry beside
+# it, so the file alone reproduces the project. Watchers are not included. Objects whose
 # parent is missing locally are pruned with their links so the file always
 # passes its own import.
 def action_data_export(a):
@@ -1580,6 +2321,9 @@ def action_data_export(a):
 	# by a third, in memory at once, and an attachment may be as large as the
 	# uploader's remaining quota.
 	entries = []
+	# The attachments whose bytes could not be read, named in the manifest so
+	# the file says what it lacks.
+	skipped = []
 
 	# Values are filtered against the design snapshot: a field removed from
 	# the design can leave orphan value rows, which the app never renders -
@@ -1590,7 +2334,7 @@ def action_data_export(a):
 		for f in class_fields:
 			declared[class_id + "/" + f["id"]] = True
 
-	rows = mochi.db.rows("select id, class, number, parent, created, updated from objects where project=? order by rank, id", project_id) or []
+	rows = mochi.db.rows("select id, class, number, parent, created, updated from objects where project=? order by rank, created desc, id desc", project_id) or []
 
 	# Prune orphans: an object whose parent has no local row is unreachable in
 	# the app and would fail the file's own import validation. Repeat so a
@@ -1639,13 +2383,13 @@ def action_data_export(a):
 				comment["parent"] = c["parent"]
 			if c["edited"]:
 				comment["edited"] = c["edited"]
-			attachments = export_attachments(c["id"], project_id, a.user.identity.id, entries, "comment")
+			attachments = export_attachments(c["id"], project_id, a.user.identity.id, entries, "comment", skipped)
 			if attachments:
 				comment["attachments"] = attachments
 			comments.append(comment)
 		if comments:
 			object["comments"] = comments
-		attachments = export_attachments(row["id"], project_id, a.user.identity.id, entries)
+		attachments = export_attachments(row["id"], project_id, a.user.identity.id, entries, "object", skipped)
 		if attachments:
 			object["attachments"] = attachments
 		activity = []
@@ -1661,10 +2405,11 @@ def action_data_export(a):
 		if activity:
 			object["activity"] = activity
 		requests = []
-		for r in mochi.db.rows("select type, repository, source, target, status, title, description, draft, created, updated from requests where object=? order by created, id", row["id"]) or []:
+		for r in mochi.db.rows("select type, repository, name, source, target, status, title, description, draft, created, updated from requests where object=? order by created, id", row["id"]) or []:
 			requests.append({
 				"type": r["type"],
 				"repository": r["repository"],
+				"name": r["name"],
 				"source": r["source"],
 				"target": r["target"],
 				"status": r["status"],
@@ -1697,6 +2442,8 @@ def action_data_export(a):
 	}
 	if links:
 		result["links"] = links
+	if skipped:
+		result["skipped"] = skipped
 
 	# Built in cache and deleted once served: an export is a download, not stored
 	# state, and cache resolves for the requesting user where file storage reads as
@@ -1707,6 +2454,12 @@ def action_data_export(a):
 	mochi.archive.write(archive, entries, cache=True)
 	a.write.cache(archive, content_type="application/zip")
 	mochi.cache.delete(archive)
+
+# The most an import reads into memory - a format 2 upload, or a format 3
+# archive's manifest - checked against the file's or the entry's own size
+# before it is read. Far above any real export's manifest, and core's own
+# ceiling on mochi.archive.read (64 MiB), past which the read itself fails.
+IMPORT_MAXIMUM = 67108864
 
 # Validate and decode a container's attachment list in place for an import:
 # each entry must be a dict with a name and base64 data, and "data" is
@@ -1720,9 +2473,13 @@ def import_attachments_decode(container):
 		if type(att) != "dict" or not att.get("name"):
 			return False
 		# Format 3 names an entry in the archive; the bytes go straight from
-		# there to their resting place and are never a value here. Format 2
-		# carried them base64-encoded inline, and still imports.
+		# there to their resting place and are never a value here, held to the
+		# size the export recorded beside it. Format 2 carried them
+		# base64-encoded inline, and still imports.
 		if type(att.get("entry")) == "string":
+			size = att.get("size")
+			if size != None and (type(size) != "int" or size < 0):
+				return False
 			continue
 		if type(att.get("data")) != "string":
 			return False
@@ -1746,25 +2503,90 @@ def import_staging_sweep():
 		if age != None and age > 3600:
 			mochi.file.delete("imports/" + name)
 
-# Store one imported attachment of object_id, a thing of that kind, returning
-# whether it landed. Format 3 streams from the archive, format 2 has the bytes
-# in hand; an entry missing from the archive stores nothing and must not be
-# counted. The file nests a comment's attachments in the comment, which is how
-# the caller knows the kind.
-def import_attachment_store(archive, object_id, att, kind="object"):
-	if archive and type(att.get("entry")) == "string":
-		return attachment_extract(archive, att["entry"], object_id, att["name"],
-			att.get("content_type") or "", att.get("caption") or "", att.get("description") or "", kind=kind) != None
+# import_attachment_stage(archive, att, sizes) -> the file of one imported
+# attachment, put down with no row (attachment_unpack, attachment_stage), or
+# None when it cannot be. Format 3 streams from the archive, held to the size
+# the manifest records for the entry, or, in a file from before the manifest
+# recorded one, to the size the archive's own listing gives it (sizes, entry ->
+# size): an entry cut short, or absent, fails rather than landing as a
+# whole-looking attachment. Format 2 has the bytes in hand.
+def import_attachment_stage(archive, att, sizes):
+	if type(att.get("entry")) == "string":
+		if not archive:
+			return None
+		size = att.get("size")
+		if size == None:
+			size = sizes.get(att["entry"])
+			if size == None:
+				return None
+		return attachment_unpack(archive, att["entry"], att["name"], att.get("content_type") or "", size)
 	if att.get("data") != None:
-		attachment_create(object_id, att["name"], att["data"], att.get("content_type") or "",
-			att.get("caption") or "", att.get("description") or "", kind=kind)
-		return True
+		return attachment_stage(att["name"], att["data"], att.get("content_type") or "")
+	return None
+
+# storage_remaining() -> the bytes left to the account to store, or None from a
+# core that cannot say. Development value "storage/remaining" sets it, so a
+# flow holds an import to a quota no account here is near.
+def storage_remaining():
+	remaining = development("storage/remaining", -1)
+	if remaining >= 0:
+		return remaining
+	return mochi.file.remaining() if hasattr(mochi.file, "remaining") else None
+
+# import_attachment_size(att, sizes) -> the bytes one imported attachment's file
+# takes: the size the manifest records for its archive entry, or the archive's
+# own listing gives it (sizes), or a format 2 file's decoded bytes.
+def import_attachment_size(att, sizes):
+	if type(att.get("entry")) == "string":
+		size = att.get("size")
+		if size == None:
+			size = sizes.get(att["entry"])
+		return size if type(size) == "int" and size > 0 else 0
+	if att.get("data") != None:
+		return len(att["data"])
+	return 0
+
+# import_discard(archive, staged): an import that stops leaves nothing behind -
+# the uploaded archive, and every attachment file it had put down (staged, the
+# dicts import_attachment_stage answered), none of which any row names.
+def import_discard(archive, staged):
+	for file in staged:
+		mochi.file.delete(attachment_filename(file["id"], file["name"]))
+	if archive:
+		mochi.file.delete(archive)
+
+# import_cycle(parents) -> whether the parent links of a file's objects (id ->
+# parent id) loop: an object its own parent, or two or more naming each other.
+# Each object is walked once, so a long chain costs no more than its length.
+def import_cycle(parents):
+	done = {}
+	for start in parents:
+		if start in done:
+			continue
+		path = {}
+		current = start
+		for _ in range(len(parents) + 1):
+			if current in path:
+				return True
+			if current in done or current not in parents:
+				break
+			path[current] = True
+			current = parents[current]
+		for key in path:
+			done[key] = True
 	return False
 
-# Import a data/export snapshot. Objects and comments get fresh ids with in-file
-# references remapped, so importing twice creates two copies; file numbers are
-# kept only into an empty project. The design must already hold every class and
-# field id - any "design" key is ignored.
+# import_text(value) -> whether value may stand for a text column: absent, or a
+# string.
+def import_text(value):
+	return value == None or type(value) == "string"
+
+# import_author(value, importer) -> the author an imported comment is given:
+# its own when a well-formed identity id, since that decides who may edit or
+# delete it, else the importer's. The name beside it is display-only.
+def import_author(value, importer):
+	return value if type(value) == "string" and mochi.text.valid(value, "entity") else importer
+
 def import_design(project_id, design):
 	"""Membership maps an import is validated against, keyed "class",
 	"class/field" and "class/parent": from the file's design when the import
@@ -1791,6 +2613,12 @@ def import_design(project_id, design):
 		hierarchy[h["class"] + "/" + h["parent"]] = True
 	return classes, fields, hierarchy
 
+# Import a data/export snapshot. Objects and comments get fresh ids with in-file
+# references remapped, so importing twice creates two copies; file numbers are
+# kept only into an empty project. Asked to (the design input), the import
+# applies the file's own design first, in the same transaction, and validates
+# against it; otherwise the project's design must already hold every class and
+# field the file names, and the file's design is not read.
 def action_data_import(a):
 
 	project_id = resolve_project(a)
@@ -1814,31 +2642,59 @@ def action_data_import(a):
 	# An upload streams to disk rather than becoming a value: a format 3
 	# archive carries the attachment bytes, and reading those into memory to
 	# find the manifest would undo what the container is for. A format 2 file
-	# is JSON all through and is read as before.
+	# is JSON all through and is read as before. Either is bounded before it is
+	# read (IMPORT_MAXIMUM): checked after, it would already be in memory.
 	archive = ""
+	sizes = {}
+	maximum = development("imports/maximum", IMPORT_MAXIMUM)
 	data_string = a.input("data")
 	if not data_string and a.files("file"):
 		import_staging_sweep()
-		staged = "imports/" + mochi.uid()
-		a.upload("file", staged)
-		if mochi.archive.list(staged) != None:
-			archive = staged
-			data_string = str(mochi.archive.read(staged, "manifest.json") or "")
+		upload = "imports/" + mochi.uid()
+		a.upload("file", upload)
+		listing = mochi.archive.list(upload)
+		if listing != None:
+			archive = upload
+			# Each entry's size as the archive lists it, the first of a name,
+			# which is the one mochi.archive.read and extract take.
+			for entry in listing:
+				if entry["name"] not in sizes:
+					sizes[entry["name"]] = entry["size"]
+			if sizes.get("manifest.json", 0) > maximum:
+				import_discard(archive, [])
+				a.error.label(400, "errors.data_too_large")
+				return
+			data_string = str(mochi.archive.read(upload, "manifest.json") or "")
 		else:
-			data_string = str(mochi.file.read(staged) or "")
-			mochi.file.delete(staged)
+			content = mochi.file.read(upload, maximum=maximum)
+			mochi.file.delete(upload)
+			if content == None:
+				a.error.label(400, "errors.data_too_large")
+				return
+			data_string = str(content)
 	if not data_string:
+		import_discard(archive, [])
 		a.error.label(400, "errors.data_is_required")
 		return
-	if len(data_string) > 1000000000:
+	if len(data_string) > maximum:
+		import_discard(archive, [])
 		a.error.label(400, "errors.data_too_large")
 		return
 	data = json.decode(data_string, None)
 	if type(data) != "dict":
-		if archive:
-			mochi.file.delete(archive)
+		import_discard(archive, [])
 		a.error.label(400, "errors.invalid_data")
 		return
+
+	# The attachment files the import has put down, which a refusal deletes
+	# with the archive (import_discard).
+	staged = []
+
+	# refuse(status, key, **arguments): answer a refusal of the import, leaving
+	# nothing it put down behind.
+	def refuse(status, key, **arguments):
+		import_discard(archive, staged)
+		a.error.label(status, key, **arguments)
 
 	# A container carries the design its objects were validated against; applying
 	# it here restores a backup in one upload (the client cannot parse
@@ -1847,31 +2703,25 @@ def action_data_import(a):
 	if a.input("design") and type(data.get("design")) == "dict":
 		problem = design_invalid(data["design"])
 		if problem:
-			if archive:
-				mochi.file.delete(archive)
-			a.error.label(400, problem)
+			refuse(400, problem)
 			return
 		dangling = design_references_missing(data["design"])
 		if dangling:
-			if archive:
-				mochi.file.delete(archive)
-			a.error.label(400, "errors.design_reference_unknown", references=", ".join(dangling))
+			refuse(400, "errors.design_reference_unknown", references=", ".join(dangling))
 			return
 		missing = design_classes_missing(project_id, data["design"])
 		if missing:
-			if archive:
-				mochi.file.delete(archive)
-			a.error.label(400, "errors.design_class_in_use", classes=", ".join(missing))
+			refuse(400, "errors.design_class_in_use", classes=", ".join(missing))
 			return
 		design = data["design"]
 
 	objects = data.get("objects") or []
 	links = data.get("links") or []
 	if type(objects) != "list" or type(links) != "list":
-		a.error.label(400, "errors.invalid_data")
+		refuse(400, "errors.invalid_data")
 		return
 	if not objects and not links:
-		a.error.label(400, "errors.nothing_to_import")
+		refuse(400, "errors.nothing_to_import")
 		return
 
 	# The design the objects are validated against: the file's own when it is
@@ -1879,18 +2729,28 @@ def action_data_import(a):
 	# file has passed, so a refused import leaves the design as it was.
 	classes, fields, hierarchy = import_design(project_id, design)
 
-	# File-local object ids, for remapping and parent class lookups
+	# File-local object ids, for remapping and parent class lookups, and the
+	# parent each names. The text a row binds is a string or absent, so no
+	# statement meets a value it cannot bind part-way through the write.
 	imported = {}
+	parents = {}
 	for o in objects:
-		if type(o) != "dict" or not o.get("id") or not o.get("class"):
-			a.error.label(400, "errors.invalid_data")
+		if type(o) != "dict" or type(o.get("id")) != "string" or not o["id"] or type(o.get("class")) != "string" or not o["class"] or not import_text(o.get("parent")):
+			refuse(400, "errors.invalid_data")
 			return
 		imported[o["id"]] = o["class"]
+		parents[o["id"]] = o.get("parent") or ""
+
+	# An object that is its own parent, or objects that name each other, would
+	# sit in no tree, and deleting one would walk the loop.
+	if import_cycle(parents):
+		refuse(400, "errors.cannot_set_parent_would_create_a_cycle")
+		return
 
 	# Validate everything before writing anything
 	for o in objects:
 		if o["class"] not in classes:
-			a.error.label(400, "errors.unknown_class", name=o["class"])
+			refuse(400, "errors.unknown_class", name=o["class"])
 			return
 		parent = o.get("parent") or ""
 		parent_class = ""
@@ -1900,60 +2760,100 @@ def action_data_import(a):
 			else:
 				row = mochi.db.row("select class from objects where id=? and project=?", parent, project_id)
 				if not row:
-					a.error.label(404, "errors.parent_object_not_found")
+					refuse(404, "errors.parent_object_not_found")
 					return
 				parent_class = row["class"]
 		if (o["class"] + "/" + parent_class) not in hierarchy:
-			a.error.label(400, "errors.hierarchy_disallowed")
+			refuse(400, "errors.hierarchy_disallowed")
 			return
 		values = o.get("values") or {}
 		if type(values) != "dict":
-			a.error.label(400, "errors.invalid_data")
+			refuse(400, "errors.invalid_data")
 			return
 		comments = o.get("comments") or []
 		if type(comments) != "list":
-			a.error.label(400, "errors.invalid_data")
+			refuse(400, "errors.invalid_data")
 			return
+		# A comment's parent is a comment earlier in the same object's list, so a
+		# thread can hold no loop.
+		earlier = {}
 		for c in comments:
 			if type(c) != "dict" or not c.get("content"):
-				a.error.label(400, "errors.invalid_data")
+				refuse(400, "errors.invalid_data")
 				return
+			if not import_text(c.get("id")) or not import_text(c.get("parent")) or not import_text(c.get("name")):
+				refuse(400, "errors.invalid_data")
+				return
+			if c.get("parent") and c["parent"] not in earlier:
+				refuse(400, "errors.parent_comment_not_found")
+				return
+			if c.get("id"):
+				earlier[c["id"]] = True
 			if not import_attachments_decode(c):
-				a.error.label(400, "errors.invalid_data")
+				refuse(400, "errors.invalid_data")
 				return
 		if not import_attachments_decode(o):
-			a.error.label(400, "errors.invalid_data")
+			refuse(400, "errors.invalid_data")
 			return
 		activity = o.get("activity") or []
 		if type(activity) != "list":
-			a.error.label(400, "errors.invalid_data")
+			refuse(400, "errors.invalid_data")
 			return
 		for act in activity:
-			if type(act) != "dict" or not act.get("action"):
-				a.error.label(400, "errors.invalid_data")
+			if type(act) != "dict" or not act.get("action") or not import_text(act.get("user")):
+				refuse(400, "errors.invalid_data")
 				return
 		requests = o.get("requests") or []
 		if type(requests) != "list":
-			a.error.label(400, "errors.invalid_data")
+			refuse(400, "errors.invalid_data")
 			return
 		for r in requests:
 			if type(r) != "dict":
-				a.error.label(400, "errors.invalid_data")
+				refuse(400, "errors.invalid_data")
 				return
 	for l in links:
-		if type(l) != "dict" or not l.get("source") or not l.get("target") or not l.get("linktype"):
-			a.error.label(400, "errors.invalid_data")
+		if type(l) != "dict" or type(l.get("source")) != "string" or not l["source"] or type(l.get("target")) != "string" or not l["target"] or not l.get("linktype"):
+			refuse(400, "errors.invalid_data")
 			return
 		for end in [l["source"], l["target"]]:
 			if end not in imported and not mochi.db.exists("select 1 from objects where id=? and project=?", end, project_id):
-				a.error.label(400, "errors.invalid_link")
+				refuse(400, "errors.invalid_link")
 				return
 
-	if design != None:
-		design_replace(project_id, design, user_language(a), "")
+	# The attachments' files, against the storage left to the account they go
+	# to: a store the quota refuses part-way would end the handler. A core
+	# before mochi.file.remaining leaves that to the store.
+	remaining = storage_remaining()
+	if remaining != None:
+		needed = 0
+		for o in objects:
+			for container in [o] + (o.get("comments") or []):
+				for att in container.get("attachments") or []:
+					needed += import_attachment_size(att, sizes)
+		if needed > remaining:
+			refuse(413, "errors.import_storage_full")
+			return
+
+	# Every attachment's file goes down before any row is written: one an entry
+	# cannot fill (absent, or not the size the file records) refuses the import
+	# having written no row, and the files go with the refusal. A store that
+	# fails outright ends the handler with no row written either; the files it
+	# had put down are the orphan sweep's (attachment_sweep), since no row names
+	# them.
+	for o in objects:
+		for container in [o] + (o.get("comments") or []):
+			for att in container.get("attachments") or []:
+				file = import_attachment_stage(archive, att, sizes)
+				if file == None:
+					if type(att.get("entry")) == "string":
+						refuse(400, "errors.import_attachment_damaged", name=attachment_name(att["name"]))
+					else:
+						refuse(400, "errors.data_too_large")
+					return
+				staged.append(file)
+				att["staged"] = file
 
 	now = mochi.time.now()
-	user = a.user.identity.id
 
 	# Fresh ids for every imported object, assigned up front so forward
 	# references (a parent later in the file) remap correctly
@@ -1961,99 +2861,153 @@ def action_data_import(a):
 	for o in objects:
 		remap[o["id"]] = mochi.uid()
 
-	# Append below the project-wide maximum rank, in file order (see
-	# rank_after_all), and number on from the objects log's per-project maximum
-	# (replication-safe; no mutated shared counter)
-	row = mochi.db.row("select max(rank) as r from objects where project=?", project_id)
-	previous = row["r"] if (row and row["r"]) else None
-	number = mochi.db.row("select coalesce(max(number), 0) as n from objects where project=?", project_id)["n"]
+	# The design replacement and every row of the file go in one transaction,
+	# committed once the last is written: a refusal part-way, or an abort, leaves
+	# the project as it was, its old design and none of the file's rows. It
+	# holds the write lock from its start, so a move or a create during the
+	# import cannot mint a key or take a number the import also writes.
+	handle = mochi.db.transaction()
+	counts = import_write(handle, project_id, design, user_language(a), objects, links, remap, fields, a.user.identity.id, a.user.identity.name, now)
+	if counts == None:
+		handle.rollback()
+		refuse(400, "errors.invalid_data")
+		return
+	handle.commit()
 
-	# Preserve the file's object numbers when importing into an empty project,
-	# keeping cross-references like "#42" in comment text valid. A project
-	# that already has objects assigns fresh numbers to avoid collisions, as
-	# does a file whose numbers are missing or not unique.
-	preserve = number == 0
-	if preserve:
-		seen = {}
+	if archive:
+		mochi.file.delete(archive)
+
+	# Replicas hold the design too: a design/replace prunes what the new one
+	# dropped, as action_design_import's does.
+	if design != None:
+		broadcast_event(project_id, "design/replace", {"project": project_id, "design": design_dump(project_id)})
+
+	# A full snapshot, built once, to every member who may still see the project
+	# (recipients), never to the owner's own identity, which mochi.message.send
+	# would deliver back here. event_sync_batch applies it idempotently, so it
+	# replaces per-record broadcasts for bulk changes.
+	allowed, _ = recipients(project_id)
+	if allowed:
+		chunks = project_batch(project_id)
+		for s in allowed:
+			batch_send(project_id, s["id"], chunks)
+
+	return {"data": {"objects": len(objects), "comments": counts["comments"], "attachments": counts["attachments"], "links": len(links)}}
+
+# import_write(handle, project_id, design, language, objects, links, remap,
+# fields, user, name, now) -> {comments, attachments}, the counts written, or
+# None when a row was refused: writes a validated import through handle - the
+# design when one is applied, then every object, value, comment, attachment
+# row (each file put down already, att["staged"]), activity entry, request and
+# link. The objects append below the project-wide maximum key, in file order
+# (see rank_after_all), and number on from the project's highest, not a shared
+# counter. Every read that must see the import's writes goes through handle.
+def import_write(handle, project_id, design, language, objects, links, remap, fields, user, name, now):
+	if design != None:
+		design_replace(project_id, design, language, "", handle)
+
+	if objects:
+		row = handle.row("select max(rank) as r from objects where project=?", project_id)
+		previous = row["r"] if (row and row["r"]) else None
+		number = handle.row("select coalesce(max(number), 0) as n from objects where project=?", project_id)["n"]
+
+		# Preserve the file's object numbers when importing into an empty
+		# project, keeping cross-references like "#42" in comment text valid. A
+		# project that already has objects assigns fresh numbers to avoid
+		# collisions, as does a file whose numbers are missing or not unique.
+		preserve = number == 0
+		if preserve:
+			seen = {}
+			for o in objects:
+				n = safe_int(o.get("number"))
+				if n < 1 or n in seen:
+					preserve = False
+					break
+				seen[n] = True
+
 		for o in objects:
-			n = safe_int(o.get("number"))
-			if n < 1 or n in seen:
-				preserve = False
-				break
-			seen[n] = True
+			parent = o.get("parent") or ""
+			previous = rank_between(previous, None)
+			if preserve:
+				object_number = safe_int(o.get("number"))
+			else:
+				number += 1
+				object_number = number
+			created = safe_int(o.get("created")) or now
+			updated = safe_int(o.get("updated")) or now
+			if not row_merge("objects", ["id"], {"id": remap[o["id"]], "project": project_id, "class": o["class"], "number": object_number, "parent": remap.get(parent, parent), "rank": previous, "created": created, "updated": updated}, handle):
+				return None
 
-	comment_count = 0
-	attachment_count = 0
+	comments = 0
+	attachments = 0
 	for o in objects:
 		object_id = remap[o["id"]]
-		parent = o.get("parent") or ""
-		parent = remap.get(parent, parent)
-		previous = rank_between(previous, None)
-		if preserve:
-			object_number = safe_int(o.get("number"))
-		else:
-			number += 1
-			object_number = number
-		created = safe_int(o.get("created")) or now
-		updated = safe_int(o.get("updated")) or now
-		row_merge("objects", ["id"], {"id": object_id, "project": project_id, "class": o["class"], "number": object_number, "parent": parent, "rank": previous, "created": created, "updated": updated})
 		# Values for fields the design doesn't declare are skipped, not
 		# rejected: older exports can carry orphan values from fields that
 		# were later removed from the design, and the app never renders them.
+		# A value its field cannot hold, by the rule the value actions apply
+		# (validate_field_value, read through handle, which holds the design
+		# just applied), is dropped the same way: an option since removed or a
+		# number past a limit set later would otherwise stop a backup restoring.
 		for field, value in (o.get("values") or {}).items():
-			if value != "" and (o["class"] + "/" + field) in fields:
-				row_merge("values", ["object", "field"], {"object": object_id, "field": field, "value": str(value)})
+			if type(value) in ("int", "float"):
+				value = str(value)
+			if type(value) != "string" or value == "" or (o["class"] + "/" + field) not in fields:
+				continue
+			if check_length(value, 50000) or validate_field_value(project_id, o["class"], field, value, handle) != None:
+				continue
+			if not row_merge("values", ["object", "field"], {"object": object_id, "field": field, "value": value}, handle):
+				return None
 		file_comments = o.get("comments") or []
 		comment_ids = []
 		comment_remap = {}
 		for c in file_comments:
 			comment_id = mochi.uid()
 			comment_ids.append(comment_id)
-			if c.get("id"):
+			# A parent names the first comment holding its id, which validation
+			# found earlier in the list.
+			if c.get("id") and c["id"] not in comment_remap:
 				comment_remap[c["id"]] = comment_id
 		for i, c in enumerate(file_comments):
 			comment_parent = comment_remap.get(c.get("parent") or "", "")
-			row_merge("comments", ["id"], {"id": comment_ids[i], "object": object_id, "parent": comment_parent, "author": c.get("author") or user, "name": c.get("name") or a.user.identity.name, "content": str(c["content"]), "created": safe_int(c.get("created")) or now, "edited": safe_int(c.get("edited"))})
-			comment_count += 1
+			if not row_merge("comments", ["id"], {"id": comment_ids[i], "object": object_id, "parent": comment_parent, "author": import_author(c.get("author"), user), "name": c.get("name") or name, "content": str(c["content"]), "created": safe_int(c.get("created")) or now, "edited": safe_int(c.get("edited"))}, handle):
+				return None
+			comments += 1
 			for att in (c.get("attachments") or []):
-				if import_attachment_store(archive, comment_ids[i], att, "comment"):
-					attachment_count += 1
+				attachment_insert(handle, comment_ids[i], att["staged"], att.get("caption") or "", att.get("description") or "", "comment")
+				attachments += 1
 		for att in (o.get("attachments") or []):
-			if import_attachment_store(archive, object_id, att):
-				attachment_count += 1
+			attachment_insert(handle, object_id, att["staged"], att.get("caption") or "", att.get("description") or "", "object")
+			attachments += 1
 		file_activity = o.get("activity") or []
 		if file_activity:
 			for act in file_activity:
-				mochi.db.execute(
+				handle.execute(
 					"insert into activity (id, object, user, action, field, oldvalue, newvalue, created) values (?, ?, ?, ?, ?, ?, ?, ?)",
 					mochi.uid(), object_id, act.get("user") or user, str(act["action"]), str(act.get("field") or ""), str(act.get("oldvalue") or ""), str(act.get("newvalue") or ""), safe_int(act.get("created")) or now
 				)
 		else:
-			mochi.db.execute(
+			handle.execute(
 				"insert into activity (id, object, user, action, field, oldvalue, newvalue, created) values (?, ?, ?, 'created', '', '', '', ?)",
 				mochi.uid(), object_id, user, now
 			)
 		for r in (o.get("requests") or []):
-			row_merge("requests", ["id"], {"id": mochi.uid(), "object": object_id, "type": str(r.get("type") or ""), "repository": str(r.get("repository") or ""), "source": str(r.get("source") or ""), "target": str(r.get("target") or ""), "status": str(r.get("status") or "open"), "title": str(r.get("title") or ""), "description": str(r.get("description") or ""), "draft": safe_int(r.get("draft")), "created": safe_int(r.get("created")) or now, "updated": safe_int(r.get("updated")) or now})
+			if not row_merge("requests", ["id"], {"id": mochi.uid(), "object": object_id, "type": str(r.get("type") or ""), "repository": str(r.get("repository") or ""), "source": str(r.get("source") or ""), "target": str(r.get("target") or ""), "status": str(r.get("status") or "open"), "title": str(r.get("title") or ""), "description": str(r.get("description") or ""), "draft": safe_int(r.get("draft")), "created": safe_int(r.get("created")) or now, "updated": safe_int(r.get("updated")) or now, "name": request_name(r.get("name"))}, handle):
+				return None
 
+	# Both ends in this project, read through the handle, which holds the
+	# objects just written: links are keyed without the project, so a foreign
+	# end would overwrite another project's link.
 	for l in links:
 		source = remap.get(l["source"], l["source"])
 		target = remap.get(l["target"], l["target"])
-		if not link_endpoints_bound(project_id, source, target):
+		if not handle.exists("select 1 from objects where id=? and project=?", source, project_id) or not handle.exists("select 1 from objects where id=? and project=?", target, project_id):
 			continue
-		row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": source, "target": target, "linktype": str(l["linktype"]), "created": safe_int(l.get("created")) or now})
+		if not row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": source, "target": target, "linktype": str(l["linktype"]), "created": safe_int(l.get("created")) or now}, handle):
+			return None
 
-	if archive:
-		mochi.file.delete(archive)
-
-	row_set("projects", "id=?", [project_id], {"updated": now})
-
-	# Push a full snapshot to every subscriber - event_sync_batch applies it
-	# idempotently, so this replaces per-record broadcasts for bulk changes
-	for s in mochi.db.rows("select id from subscribers where project=?", project_id) or []:
-		send_project_data(project_id, s["id"])
-
-	return {"data": {"objects": len(objects), "comments": comment_count, "attachments": attachment_count, "links": len(links)}}
+	row_set("projects", "id=?", [project_id], {"updated": now}, handle)
+	return {"comments": comments, "attachments": attachments}
 
 # ============================================================================
 # Project Actions
@@ -2066,8 +3020,10 @@ def action_templates(a):
 # List user's projects
 def action_project_list(a):
 
+	# The owner's name is their row in the roster, which a replica holds too,
+	# found by the owner's identity (project_owner_name).
 	rows = mochi.db.rows("""select p.id, p.name, p.description, p.prefix, p.owner, p.server, p.created, p.updated,
-		(select s.name from subscribers s where s.project=p.id order by s.subscribed asc limit 1) as ownername
+		coalesce((select s.name from subscribers s where s.project=p.id and s.id=p.identity), case when p.owner=1 then (select s.name from subscribers s where s.project=p.id order by s.subscribed asc limit 1) end) as ownername
 		from projects p order by p.updated desc""")
 	projects = []
 	for row in rows or []:
@@ -2106,17 +3062,33 @@ def action_project_create(a):
 	tmpl_version = templates[template]["version"]
 	description = a.input("description") or ""
 	prefix = a.input("prefix") or "PROJ"
+	# privacy decides whether the directory lists the project and nothing else;
+	# readable whether anyone may view it.
 	privacy = a.input("privacy") or "private"
 	if privacy not in ("public", "private"):
 		a.error.label(400, "errors.invalid_data")
 		return
+	readable = a.input("readable")
+	if readable == None:
+		# A client that predates readable sends none, and by public it meant
+		# anyone may view. Drop this once clients that send readable have
+		# shipped, leaving a missing readable members-only.
+		readable = "true" if privacy == "public" else "false"
+	readable = readable or "false"
+	if readable not in ("true", "false"):
+		a.error.label(400, "errors.invalid_data")
+		return
 
-	if len(description) > 10000:
+	if check_length(description, 10000):
 		a.error.label(400, "errors.description_too_long")
 		return
-	if len(prefix) > 20:
-		a.error.label(400, "errors.prefix_too_long")
-		return
+	# A prefix the request names follows the clients' rule; with none the
+	# project takes the server's default.
+	if a.input("prefix"):
+		refusal = prefix_refusal(prefix)
+		if refusal:
+			a.error.label(400, refusal)
+			return
 
 	# Create Mochi entity
 	entity = mochi.entity.create("project", name, privacy, description)
@@ -2138,11 +3110,11 @@ def action_project_create(a):
 	if template != "blank":
 		apply_template(entity, template, None, lang)
 
-	# Set up access control
+	# Set up access control: anyone may view a readable project and nothing
+	# more; the owner grants anything else on the Access tab.
 	resource = "project/" + entity
-	if privacy == "public":
-		mochi.access.allow("*", resource, "view", creator)
-		mochi.access.allow("+", resource, "comment", creator)
+	if readable == "true":
+		access_ceiling("*", resource, "view", creator)
 	else:
 		mochi.access.deny("*", resource, "view", creator)
 		mochi.access.deny("+", resource, "view", creator)
@@ -2171,7 +3143,7 @@ def action_project_get(a):
 
 	# Get all fields in one query, group by class
 	fields = {}
-	all_fields = mochi.db.rows("select class, id, name, fieldtype, flags, multi, rank, card, position, rows, min, max, pattern, minlength, maxlength from fields where project=? order by class, rank", project_id) or []
+	all_fields = mochi.db.rows("select " + ", ".join(FIELD_COLUMNS) + " from fields where project=? order by class, rank", project_id) or []
 	for f in all_fields:
 		fields.setdefault(f["class"], []).append(f)
 
@@ -2182,7 +3154,7 @@ def action_project_get(a):
 		options.setdefault(o["class"], {}).setdefault(o["field"], []).append(o)
 
 	# Get views
-	views = mochi.db.rows("select id, name, viewtype, filter, columns, rows, sort, direction, rank, border from views where project=? order by rank, name", project_id) or []
+	views = mochi.db.rows("select id, name, viewtype, filter, columns, rows, sort, direction, rank, border, show from views where project=? order by rank, id", project_id) or []
 
 	# Batch-fetch view classes and fields
 	all_view_classes = mochi.db.rows("select vc.view as view, vc.class as class from view_classes vc join classes c on c.project=vc.project and c.id=vc.class where vc.project=? order by c.rank", project_id) or []
@@ -2292,43 +3264,58 @@ def action_project_update(a):
 	description = a.input("description")
 	prefix = a.input("prefix")
 
+	# Every input is judged before the first write, so a refused request
+	# changes nothing that subscribers are not told of.
+	if name and not mochi.text.valid(name, "name"):
+		a.error.label(400, "errors.invalid_name")
+		return
+	if check_length(description, 10000):
+		a.error.label(400, "errors.description_too_long")
+		return
+	# A prefix is judged only when it changes: one a project already has,
+	# the server's old default PROJ among them, is kept as it is.
+	stored = mochi.db.row("select prefix from projects where id=?", project_id)
+	if prefix and prefix != stored["prefix"]:
+		refusal = prefix_refusal(prefix)
+		if refusal:
+			a.error.label(400, refusal)
+			return
+
 	now = mochi.time.now()
-
-	if name:
-		if not mochi.text.valid(name, "name"):
-			a.error.label(400, "errors.invalid_name")
-			return
-		row_set("projects", "id=?", [project_id], {"name": name, "updated": now})
-		mochi.entity.update(project_id, name=name)
-
-	if a.input("description") != None:
-		if len(description) > 10000:
-			a.error.label(400, "errors.description_too_long")
-			return
-		row_set("projects", "id=?", [project_id], {"description": description, "updated": now})
-		mochi.entity.update(project_id, data=description)
-	if prefix:
-		if len(prefix) > 20:
-			a.error.label(400, "errors.prefix_too_long")
-			return
-		row_set("projects", "id=?", [project_id], {"prefix": prefix, "updated": now})
 	update = {"project": project_id}
+	changes = {}
 	if name:
-		update["name"] = name
-	if a.input("description") != None:
-		update["description"] = description
+		changes["name"] = name
+	if description != None:
+		changes["description"] = description
 	if prefix:
-		update["prefix"] = prefix
+		changes["prefix"] = prefix
+	if changes:
+		update.update(changes)
+		changes["updated"] = now
+		row_set("projects", "id=?", [project_id], changes)
+	if name:
+		mochi.entity.update(project_id, name=name)
+	if description != None:
+		mochi.entity.update(project_id, data=description)
 	broadcast_event(project_id, "project/update", update)
 
 	return {"data": {"success": True}}
 
+# prefix_refusal(prefix) -> the label refusing a new or changed project prefix,
+# or None: lowercase letters, digits and hyphens, at most 20, as the clients
+# make one. The prefix is part of every readable object id.
+def prefix_refusal(prefix):
+	if len(prefix) > 20:
+		return "errors.prefix_too_long"
+	for character in prefix.elems():
+		if character not in "abcdefghijklmnopqrstuvwxyz0123456789-":
+			return "errors.invalid_prefix"
+	return None
+
 # Force a fresh schema pull from the owner on demand; handlers self-heal via
 # request_resync only on the next bad event.
 def action_project_resync(a):
-	if not a.user:
-		a.error.label(401, "errors.not_logged_in")
-		return
 	project_id = resolve_project(a)
 	if not project_id:
 		a.error.label(400, "errors.project_id_required")
@@ -2373,11 +3360,16 @@ def action_project_delete(a):
 	# Notify subscribers that project is being deleted (before purging the
 	# subscriber list). Send from the project entity so receivers can verify
 	# the sender, matching broadcast_event and the verify_subscription check.
-	subscribers = mochi.db.rows("select id from subscribers where project=?", project_id)
+	# Core's replay record of each goes with the rows, as when one leaves
+	# (subscriber_remove).
+	subscribers = mochi.db.rows("select id from subscribers where project=?", project_id) or []
 	for sub in subscribers:
 		mochi.message.send(p2p_headers(project_id, sub["id"], "deleted"), {"project": project_id})
+		mochi.broadcast.subscriber.remove(project_id, sub["id"])
 
 	purge_project(project_id)
+	# The project's access rules go with it: nothing else removes them.
+	mochi.access.clear.resource("project/" + project_id)
 	# Delete entity
 	mochi.entity.delete(project_id)
 
@@ -2400,7 +3392,7 @@ def action_people_list(a):
 	subscribers = mochi.db.rows("select id, name from subscribers where project=?", project_id) or []
 	for sub in subscribers:
 		if sub["id"] not in people:
-			people[sub["id"]] = {"id": sub["id"], "name": sub["name"] or person_name(sub["id"])}
+			people[sub["id"]] = {"id": sub["id"], "name": sub["name"] or person_name(sub["id"], project_id)}
 
 	# Everyone a user field of an object names, whatever the field is called
 	values = mochi.db.rows(
@@ -2410,18 +3402,31 @@ def action_people_list(a):
 	for row in values:
 		person = row["value"]
 		if person not in people and mochi.text.valid(person, "entity"):
-			people[person] = {"id": person, "name": person_name(person)}
+			people[person] = {"id": person, "name": person_name(person, project_id)}
 
 	return {"data": {"people": list(people.values())}}
 
-# person_name(id) -> string: what a person is called, their entity's name or
-# else its fingerprint; "" for an id that names no entity.
-def person_name(id):
-	if mochi.text.valid(id, "entity"):
-		return mochi.entity.name(id) or mochi.entity.fingerprint(id)
-	if mochi.text.valid(id, "fingerprint"):
-		return mochi.entity.name(id) or id
-	return ""
+# person_name(id, project_id="") -> string: what a person is called: their
+# entity's name, else the name the project's roster or their latest comment in
+# it holds for them, else their entity's fingerprint; "" for an id that names
+# no entity. Never a prefix of the id.
+def person_name(id, project_id=""):
+	if type(id) != "string" or not id:
+		return ""
+	entity = mochi.text.valid(id, "entity")
+	if not entity and not mochi.text.valid(id, "fingerprint"):
+		return ""
+	name = mochi.entity.name(id)
+	if name:
+		return name
+	if project_id:
+		row = mochi.db.row("select name from subscribers where project=? and id=? and name!=''", project_id, id)
+		if row:
+			return row["name"]
+		row = mochi.db.row("select c.name as name from comments c join objects o on o.id=c.object where o.project=? and c.author=? and c.name!='' order by c.created desc limit 1", project_id, id)
+		if row:
+			return row["name"]
+	return mochi.entity.fingerprint(id) if entity else id
 
 # ============================================================================
 # Access Control
@@ -2455,6 +3460,106 @@ def check_project_access(user_id, project_id, level):
 		return mochi.access.check.any(user_id, resource, ["*"])
 	return mochi.access.check.any(user_id, resource, ["*"] + levels[levels.index(level):])
 
+# access_ceiling(subject, resource, level, granter): make level the most the
+# subject may do on resource. Its rules are replaced by an allow for every
+# operation the level includes and a deny for each level above it ("none"
+# denies all four), so its own rows decide every operation before a group's,
+# "+"'s or "*"'s broader grant is reached. A group's "none" is a single "*"
+# deny instead: core takes a group's "*" deny as a veto over every group's
+# grant on the resource, where its denies of the four levels would lose to
+# another group's allow, and a member of a group the owner gave no access
+# would keep what another of their groups gives.
+def access_ceiling(subject, resource, level, granter):
+	included = ACCESS_LEVELS[ACCESS_LEVELS.index(level):] if level in ACCESS_LEVELS else []
+	if subject.startswith("@") and level == "none":
+		rules = {"*": False}
+	else:
+		rules = {op: op in included for op in ACCESS_LEVELS}
+	# In one write where core offers it, so a failure part way cannot leave the
+	# subject with some of its rules or none.
+	if hasattr(mochi.access, "replace"):
+		mochi.access.replace(subject, resource, rules, granter)
+		return
+	for op in ACCESS_LEVELS + ["*"]:
+		mochi.access.revoke(subject, resource, op)
+	for op, grant in rules.items():
+		if grant:
+			mochi.access.allow(subject, resource, op, granter)
+		else:
+			mochi.access.deny(subject, resource, op, granter)
+
+# access_veto(resource): give each group whose rules on resource allow nothing
+# the single "*" deny a group's "No access" is (access_ceiling).
+def access_veto(resource):
+	groups = {}
+	for rule in mochi.access.list.resource(resource) or []:
+		subject = rule.get("subject") or ""
+		if subject.startswith("@"):
+			groups.setdefault(subject, []).append(rule)
+	for subject, rules in groups.items():
+		if [rule for rule in rules if rule.get("grant")]:
+			continue
+		if len(rules) == 1 and rules[0].get("operation") == "*":
+			continue
+		access_ceiling(subject, resource, "none", rules[0].get("granter") or "")
+
+# access_widen(resource): after "*" is given a level, drop the deny of view "+"
+# holds when that is all it holds, as a project made without readable has it.
+# "+" decides before "*", so the row would keep every signed-in non-member out
+# while anonymous visitors took the level; without it "+" falls through to
+# "*", as the Access tab then shows. A level the owner gave "+" stays.
+def access_widen(resource):
+	rules = [r for r in (mochi.access.list.resource(resource) or []) if r.get("subject") == "+"]
+	if len(rules) == 1 and rules[0].get("operation") == "view" and not rules[0].get("grant"):
+		mochi.access.revoke("+", resource, "view")
+
+# access_fold(rules) -> list: one rule per subject, in the order core lists
+# them, whose operation is the level the subject's rows amount to: the "*" row
+# of a holder of the wildcard, else the highest level allowed, else "none"
+# with grant 0.
+def access_fold(rules):
+	order = []
+	held = {}
+	for rule in rules or []:
+		subject = rule.get("subject", "")
+		if subject not in held:
+			order.append(subject)
+			held[subject] = []
+		held[subject].append(rule)
+	folded = []
+	for subject in order:
+		chosen = None
+		for rule in held[subject]:
+			if rule.get("operation") == "*" and rule.get("grant"):
+				chosen = rule
+		if not chosen:
+			# Lowest first, so the highest level allowed is the one left.
+			for level in reversed(ACCESS_LEVELS):
+				for rule in held[subject]:
+					if rule.get("operation") == level and rule.get("grant"):
+						chosen = rule
+		if not chosen:
+			chosen = dict(held[subject][0])
+			chosen["operation"] = "none"
+			chosen["grant"] = 0
+		folded.append(chosen)
+	return folded
+
+# access_rewrite(resource): re-set every subject allowed anything on resource
+# as a ceiling at the highest level it is allowed. A subject holding a "*"
+# row, the owner's own among them, keeps its rows.
+def access_rewrite(resource):
+	rules = mochi.access.list.resource(resource) or []
+	wildcard = {}
+	for rule in rules:
+		if rule.get("operation") == "*":
+			wildcard[rule.get("subject")] = True
+	for rule in access_fold(rules):
+		subject = rule.get("subject")
+		if subject in wildcard or rule.get("operation") not in ACCESS_LEVELS or not rule.get("grant"):
+			continue
+		access_ceiling(subject, resource, rule["operation"], rule.get("granter") or "")
+
 # The swimlane half of a move arrives as {"field", "value"}: a JSON string over
 # HTTP (core stringifies object values in a JSON body, and form callers encode
 # it themselves) and a dict over P2P. Anything else reads as no row move.
@@ -2467,8 +3572,19 @@ def row_input(value):
 	row_value = value.get("value")
 	return (field if type(field) == "string" else "", row_value if type(row_value) == "string" else "")
 
-# Display name of the project's owner: the anchor subscriber row.
+# Display name of the project's owner: their row in the roster, found by the
+# owner's identity, which an owner records at creation and a replica takes from
+# the owner's schema and sync batch. An owned project from before the identity
+# was recorded falls back on the anchor subscriber row; a replica that has not
+# heard it yet names nobody, since the roster's order there says nothing.
 def project_owner_name(project_id):
+	owner = get_owner_identity(project_id)
+	if owner:
+		row = mochi.db.row("select name from subscribers where project=? and id=?", project_id, owner)
+		if row:
+			return row["name"] or ""
+	if not mochi.db.exists("select 1 from projects where id=? and owner=1", project_id):
+		return ""
 	row = mochi.db.row("select name from subscribers where project=? order by subscribed, rowid limit 1", project_id)
 	return (row["name"] if row else "") or ""
 
@@ -2477,7 +3593,21 @@ def project_owner_name(project_id):
 # dict instead of writing the response, so the caller can fall back (e.g. the
 # phantom-comment cleanup in action_comment_delete).
 def forward_to_owner(a, project_id, action, params, handled=None):
-	# Look up the server for this remote project and resolve peer
+	result = owner_request(a.user, project_id, action, params)
+	if result.get("error"):
+		if handled and result["error"] in handled:
+			return result
+		respond(a, result)
+		return None
+	return result
+
+# owner_request(user, project_id, action, params) -> {"data": answer} or
+# {"error", "code", "args"}: ask the owner of a subscribed project to do action
+# for user, over P2P, as the owner's event_request does it for a member. The
+# owner's refusal is mapped onto what this app answers with (remote_answer).
+# The action handlers (forward_to_owner) and the service events other apps
+# send both forward through here.
+def owner_request(user, project_id, action, params):
 	server_row = mochi.db.row("select server from projects where id=?", project_id)
 	server = server_row["server"] if server_row else ""
 	peer = mochi.remote.peer(server) if server else None
@@ -2486,17 +3616,22 @@ def forward_to_owner(a, project_id, action, params, handled=None):
 	result = remote_dict(mochi.remote.request(project_id, "projects", "request", {
 		"action": action,
 		"params": params,
-		"name": a.user.identity.name,
+		"name": user.identity.name,
 	}, peer))
 	if not result:
-		a.error.label(502, "errors.could_not_reach_project_owner")
-		return None
+		return {"error": "errors.could_not_reach_project_owner", "code": 502, "args": {}}
 	if result.get("error"):
-		if handled and result["error"] in handled:
-			return {"error": result["error"], "code": remote_status(result, 500), "args": result.get("args")}
-		# The error field is a label key; resolve it in the requester's language,
-		# with any ICU args the owner returned alongside it.
-		a.error.label(remote_status(result, 500), result["error"], **(result.get("args") or {}))
+		status, key, args = remote_answer(result, 502)
+		return {"error": key, "code": status, "args": args}
+	return {"data": result}
+
+# respond(a, result) -> the owner's HTTP answer for what a do_* helper returned:
+# its error as a translated label under its code, or the result as the data. The
+# owner's action and a forwarded request then run one implementation, which
+# validates every input before its first write.
+def respond(a, result):
+	if result.get("error"):
+		a.error.label(result.get("code", 400), result["error"], **(result.get("args") or {}))
 		return None
 	return {"data": result}
 
@@ -2525,7 +3660,9 @@ def action_access_list(a):
 	owner = {"id": a.user.identity.id, "name": a.user.identity.name}
 
 	resource = "project/" + project_id
-	rules = mochi.access.list.resource(resource)
+	# A level is stored as one row per operation (access_ceiling); the list
+	# shows each subject once, at its level.
+	rules = access_fold(mochi.access.list.resource(resource))
 
 	# Resolve names for rules and mark owner
 	filtered_rules = []
@@ -2542,7 +3679,7 @@ def action_access_list(a):
 				group = mochi.group.get(group_id)
 				rule["name"] = group.get("name", group_id) if group else subject
 			else:
-				rule["name"] = person_name(subject)
+				rule["name"] = person_name(subject, project_id)
 		filtered_rules.append(rule)
 
 	return {"data": {"rules": filtered_rules, "owner": owner}}
@@ -2589,21 +3726,11 @@ def action_access_set(a):
 		a.error.label(400, "errors.invalid_level")
 		return
 
-	resource = "project/" + project_id
-
-	# Revoke all existing rules for this subject first (including wildcard)
-	for op in ACCESS_LEVELS + ["*"]:
-		mochi.access.revoke(subject, resource, op)
-
-	# Then set the new level
-	granter = a.user.identity.id
-	if level == "none":
-		# Store deny rules for all levels to block access
-		for op in ACCESS_LEVELS:
-			mochi.access.deny(subject, resource, op, granter)
-	else:
-		# Store a single allow rule for the level
-		mochi.access.allow(subject, resource, level, granter)
+	# The level is a ceiling: what a group, "+" or "*" grants beyond it does
+	# not reach the subject.
+	access_ceiling(subject, "project/" + project_id, level, a.user.identity.id)
+	if subject == "*" and level != "none":
+		access_widen("project/" + project_id)
 
 	# A level of "none", or replacing a broader rule, narrows access - drop
 	# any subscriber the change cut off and purge their replica.
@@ -2650,15 +3777,13 @@ def action_access_revoke(a):
 	for op in ACCESS_LEVELS + ["*"]:
 		mochi.access.revoke(subject, resource, op)
 
-	# Removing rules can only narrow access - drop any subscriber the change
-	# cut off, stop their fan-out, and tell their server to purge its replica.
+	# Removing a subject's rules narrows its access, or widens it to what a
+	# group, "+" or "*" rule gives it once its own ceiling is gone - drop any
+	# subscriber the change cut off, stop their fan-out, and tell their server
+	# to purge its replica.
 	subscribers_revalidate(project_id)
 
 	return {"data": {"success": True}}
-
-# ============================================================================
-# Object Templates
-# ============================================================================
 
 # ============================================================================
 # Helper Functions
@@ -2700,26 +3825,56 @@ def require_project(a, level="view"):
 		return None, None
 	return project_id, project
 
-def log_activity(object_id, user, action, field="", oldvalue="", newvalue=""):
+def log_activity(object_id, user, action, field="", oldvalue="", newvalue="", handle=None, events=None):
 	"""Log an activity entry for an object and replicate it to subscribers
 	when this host owns the project. Subscribers insert the same row by UID
-	so the activity table stays a converged append-only log."""
+	so the activity table stays a converged append-only log. Within a
+	transaction (handle) the entry is written through it and its broadcast
+	added to events, for events_commit."""
+	database = handle or mochi.db
 	activity_id = mochi.uid()
 	now = mochi.time.now()
-	mochi.db.execute(
+	database.execute(
 		"insert into activity (id, object, user, action, field, oldvalue, newvalue, created) values (?, ?, ?, ?, ?, ?, ?, ?)",
 		activity_id, object_id, user, action, field, str(oldvalue), str(newvalue), now
 	)
-	owned = mochi.db.row(
+	owned = database.row(
 		"select o.project from objects o join projects p on p.id=o.project where o.id=? and p.owner=1",
 		object_id
 	)
 	if owned:
-		broadcast_event(owned["project"], "activity/log", {
+		data = {
 			"project": owned["project"], "id": activity_id, "object": object_id,
 			"user": user, "action": action, "field": field,
 			"oldvalue": str(oldvalue), "newvalue": str(newvalue), "created": now,
-		})
+		}
+		if events != None:
+			events.append({"event": "activity/log", "data": data})
+		else:
+			broadcast_event(owned["project"], "activity/log", data)
+
+# events_commit(project_id, events, handle): send subscribers the events a change
+# gathered ({event, data}, in order) with its transaction (handle), then commit
+# it. They are handed over while the transaction holds the write lock every
+# change of an object takes its version under (version_take), so the project's
+# broadcasts, which core numbers and each subscriber applies in turn, follow the
+# order of its versions. Sent after the commit, a later change's could go
+# first, and a copy holding its version would drop the earlier change, fields
+# only that one wrote included. Core sends them as the transaction commits, in
+# commit order, and none for a change rolled back; an older core sends each at
+# once (broadcast_event). A subscriber failing the view check is dropped
+# (subscribers_revalidate) once the change has committed.
+def events_commit(project_id, events, handle):
+	stale = False
+	for event in events:
+		if broadcast_event(project_id, event["event"], event["data"], None, handle):
+			stale = True
+	# Fault point "hold/commit": the seconds a change stays open after its
+	# events go, so a flow has a pull they set going arrive before it commits.
+	development_hold("hold/commit")
+	handle.commit()
+	if stale:
+		subscribers_revalidate(project_id)
 
 def project_creator(project_id):
 	"""The identity that created the project, as core records it: the project
@@ -2727,11 +3882,12 @@ def project_creator(project_id):
 	rows = mochi.entity.get(project_id)
 	return rows[0]["parent"] if rows else ""
 
-def get_owner_identity(project_id):
-	"""The identity that created the project, recorded on its row. A row with
-	none recorded asks core; the earliest subscriber is no stand-in, since an
-	owner need not be subscribed."""
-	row = mochi.db.row("select identity from projects where id=?", project_id)
+def get_owner_identity(project_id, handle=None):
+	"""The identity that created the project, recorded on its row (on a
+	replica, the one its owner names). A row with none recorded asks core; the
+	earliest subscriber is no stand-in, since an owner need not be subscribed.
+	Within a transaction (handle) the row is read through it."""
+	row = (handle or mochi.db).row("select identity from projects where id=?", project_id)
 	if row and row["identity"]:
 		return row["identity"]
 	return project_creator(project_id)
@@ -2744,8 +3900,33 @@ def get_object_display(project, obj, object_id):
 	obj_title = title_row["value"] if title_row else ""
 	return project["name"] + " - " + obj_title if obj_title else project["name"]
 
-def notify_watchers(object_id, project_id, local_identity, user_id, body):
-	"""Notify local user if they watch this object and didn't make the change."""
+# occurrence(version, updated=None) -> the change of an object a watcher's
+# notification is keyed on (notify_watchers): its version (version_take), which
+# every event and answer of one change carries, else, from an owner that
+# predates versions, the owner's time for it; empty from one that sends
+# neither.
+def occurrence(version, updated=None):
+	if version != None:
+		return "version:" + str(version)
+	if updated:
+		return "time:" + str(updated)
+	return ""
+
+# link_change(kind, target, linktype, created) -> the change a link's adding or
+# removing (kind "link" or "unlink") is to its source, for notify_watchers: the
+# link, (target, linktype), and the owner's time for it, which tells a link
+# apart from one added again after a removal.
+def link_change(kind, target, linktype, created):
+	return kind + ":" + target + ":" + linktype + (":" + str(created) if created else "")
+
+def notify_watchers(object_id, project_id, local_identity, user_id, body, change):
+	"""Notify local user if they watch this object and didn't make the change.
+
+	change names the one change told of - occurrence() for an edit, the
+	comment's id, the link, the deletion - from what every delivery of it
+	carries. The notifications app counts an event id once, so each delivery
+	of one change is one notification and the next change another. Empty, from
+	a sender that names none, keys it on the object alone."""
 	if local_identity == user_id:
 		return
 	if not mochi.db.exists("select 1 from watchers where object=? and user=?", object_id, local_identity):
@@ -2757,42 +3938,135 @@ def notify_watchers(object_id, project_id, local_identity, user_id, body):
 	if not obj:
 		return
 	title = get_object_display(project, obj, object_id)
-	fp = mochi.entity.fingerprint(project_id)
-	url = "/projects/" + fp + "/" + object_id if fp else "/projects"
-	notify("update/modified", project_id, title, body, url, event_id="update/modified:" + object_id)
+	notify("update/modified", object_id, title, body, object_url(project_id, object_id), "update/modified:" + object_id + (":" + change if change else ""), project["name"])
+
+# notify_assigned(project_id, object_id, user, change): tell this user, user,
+# that an item was assigned to them, keyed on the change that assigns (as
+# notify_watchers keys), so an assignment after an unassignment counts. A
+# replica raises it on the owner's values/update, and the owner's own value
+# writer when a member assigns the owner (values_assigned).
+def notify_assigned(project_id, object_id, user, change):
+	project = get_project(project_id)
+	obj = mochi.db.row("select number, class from objects where id=?", object_id)
+	if not project or not obj:
+		return
+	title = get_object_display(project, obj, object_id)
+	notify("assignment", object_id, title, mochi.app.label("notifications.body.assigned_to_you"), object_url(project_id, object_id), "assignment:" + object_id + ":" + user + (":" + change if change else ""), project["name"])
+
+# values_notify(project_id, object_id, user_id, written, version): tell the
+# owner of a project of the values user_id wrote to an item ({field: value}):
+# that it was assigned to them where it was (values_assigned), else, while
+# they watch it, that it was updated. Nothing for values the owner wrote.
+def values_notify(project_id, object_id, user_id, written, version):
+	if not written:
+		return
+	owner_id = get_owner_identity(project_id)
+	if not values_assigned(project_id, object_id, owner_id, user_id, written, occurrence(version)):
+		notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.updated"), occurrence(version))
+
+# comment_body(name, content) -> the body of the notification a comment raises,
+# from its label, so each language words and punctuates it: the commenter's
+# name, "Someone" where none is known, and the first 80 characters of what
+# they wrote.
+def comment_body(name, content):
+	excerpt = text_cut(content.strip(), 80)
+	return mochi.app.label("notifications.body.commented", name=name or mochi.app.label("notifications.mention.author_unknown"), excerpt=excerpt)
+
+# values_assigned(project_id, object_id, owner, actor, written, change) ->
+# whether the values actor wrote to an object ({field: value}) assign it to
+# owner, this server's user, in a user field; when they do, and actor is
+# someone else, owner is told (notify_assigned), as a replica tells its user of
+# the owner's assignment.
+def values_assigned(project_id, object_id, owner, actor, written, change):
+	if not owner or owner == actor:
+		return False
+	row = mochi.db.row("select class from objects where id=? and project=?", object_id, project_id)
+	if not row:
+		return False
+	for field, value in written.items():
+		if value == owner and mochi.db.exists("select 1 from fields where project=? and class=? and id=? and fieldtype='user'", project_id, row["class"], field):
+			notify_assigned(project_id, object_id, owner, change)
+			return True
+	return False
 
 def mention_text(value, maximum):
 	"""Clip a peer-supplied notification string. Non-strings become empty
 	rather than aborting the handler, which Starlark has no way to catch."""
 	if type(value) != "string":
 		return ""
-	return value[:maximum]
+	return text_cut(value, maximum)
 
-def notify_mentions(object_id, project_id, content, author_id, author_name):
-	"""Notify each @mentioned subscriber on their OWN host.
+# The most people one comment's mentions list.
+MENTIONS_MAXIMUM = 50
+
+# mentions_input(value) -> the people a comment's client says it mentions, or
+# None when it says nothing (an older client), which leaves the names in the
+# text to decide (notify_mentions). The list arrives as JSON text in a form
+# field, or as a list over P2P; only entity ids are kept, each once, at most
+# MENTIONS_MAXIMUM.
+def mentions_input(value):
+	if value == None:
+		return None
+	if type(value) == "string":
+		value = json.decode(value, None) if value else []
+	if type(value) not in ("list", "tuple"):
+		return []
+	mentions = []
+	for id in value:
+		if type(id) == "string" and mochi.text.valid(id, "entity") and id not in mentions:
+			mentions.append(id)
+			if len(mentions) >= MENTIONS_MAXIMUM:
+				break
+	return mentions
+
+# mention_token(name) -> how a mention of name is written in a comment: @[name],
+# with "\" written "\\" and "]" written "\]" inside it, so a name holding a
+# bracket ends the token where it should.
+def mention_token(name):
+	return "@[" + name.replace("\\", "\\\\").replace("]", "\\]") + "]"
+
+def notify_mentions(object_id, project_id, content, author_id, author_name, comment, mentions=None, landed=False):
+	"""Notify each @mentioned subscriber on their OWN host, naming the comment
+	that mentions them, which keys the notification (event_mention_notify).
+
+	The client names the people it mentions by id (mentions_input), so two
+	members of one name are told apart; one that names none leaves it to the
+	names written in the text, escaped or as older clients wrote them. A
+	redelivered comment (landed) told by id tells only those its stored text
+	names as well, so a frame's new list names nobody new.
 
 	notify() writes into the calling principal's notification store - there is
 	no recipient argument - so raising it here would tell the comment's author
 	that they had been mentioned and tell the mentioned subscriber nothing.
-	Same shape as forums and feeds: one message per recipient."""
-	content_lower = content.lower()
-	subscribers = mochi.db.rows(
-		"select id, name from subscribers where project=? and id!=?",
-		project_id, author_id)
-	if not subscribers:
-		return
+	Same shape as forums and feeds: one message per recipient, each a member
+	who may still see the project (recipients), since the excerpt is the
+	comment's own text, and the owner, whose own message comes back to this
+	server: a member's comment may name them."""
 	project = get_project(project_id)
 	obj = mochi.db.row("select number, class from objects where id=?", object_id)
-	if not project or not obj:
+	if not project or project["owner"] != 1 or not obj:
+		return
+	content_lower = content.lower()
+	allowed, _ = recipients(project_id)
+	owner = mochi.db.row("select id, name from subscribers where project=? and id=?", project_id, get_owner_identity(project_id))
+	if owner:
+		allowed = [{"id": owner["id"], "name": owner["name"]}] + allowed
+	subscribers = [s for s in allowed if s["id"] != author_id]
+	if not subscribers:
 		return
 	title = get_object_display(project, obj, object_id)
-	excerpt = content.strip()[:80]
+	excerpt = text_cut(content.strip(), 80)
 	for sub in subscribers:
 		name = sub.get("name")
-		if name and ("@[" + name + "]").lower() in content_lower:
+		named = name and (mention_token(name).lower() in content_lower or ("@[" + name + "]").lower() in content_lower)
+		if mentions == None:
+			mentioned = named
+		else:
+			mentioned = sub["id"] in mentions and (named or not landed)
+		if mentioned:
 			mochi.message.send(
 				{"from": project_id, "to": sub["id"], "service": "projects", "event": "mention/notify"},
-				{"object": object_id, "title": title, "excerpt": excerpt, "author": author_name}
+				{"object": object_id, "comment": comment, "title": title, "excerpt": excerpt, "author": author_name}
 			)
 
 def event_mention_notify(e):
@@ -2800,7 +4074,8 @@ def event_mention_notify(e):
 	project_id = e.header("from")
 	# Only for a project this user holds. Core authenticates "from" to an entity
 	# the sender owns, so this drops mentions forged from a stranger's project.
-	if not get_project(project_id):
+	project = get_project(project_id)
+	if not project:
 		return
 	title = mention_text(e.content("title"), 500)
 	excerpt = mention_text(e.content("excerpt"), 200)
@@ -2812,21 +4087,28 @@ def event_mention_notify(e):
 		object_id = ""
 	# Build the link locally rather than trusting a sender-supplied url, so a
 	# forged mention cannot carry an arbitrary target.
-	fp = mochi.entity.fingerprint(project_id)
-	url = "/projects/" + fp + "/" + object_id if (fp and object_id) else ("/projects/" + fp if fp else "/projects")
+	url = object_url(project_id, object_id)
 	body = mochi.app.label("notifications.body.mentioned_you", author=author, excerpt=excerpt)
-	notify("mention", project_id, title, body, url, event_id="mention:" + (object_id or project_id))
+	# Keyed on the comment that mentions, so a second comment's mention counts
+	# and a redelivery of one does not; a sender that predates naming the
+	# comment keys it on the object alone.
+	key = "mention:" + (object_id or project_id)
+	comment = e.content("comment")
+	if object_id and identifier(comment):
+		key += ":" + comment
+	# Filed under the item it is about, so opening the item clears it.
+	notify("mention", object_id or project_id, title, body, url, key, project["name"])
 
-# Whether a move may promote an object to the top level: one already there is
-# left as it is, and one under a parent needs a class the hierarchy allows at
-# the top level, as object/update requires for the same change.
-def promotable(project_id, object_id, obj_class):
-	row = mochi.db.row("select parent from objects where id=?", object_id)
-	if not row or not row["parent"]:
+# Whether a move may promote the object in row (its id, class and parent, read
+# under the move's lock) to the top level: one already there is left as it is,
+# and one under a parent needs a class the hierarchy allows at the top level,
+# as object/update requires for the same change. Reads go through handle.
+def promotable(project_id, row, handle):
+	if not row["parent"]:
 		return True
-	return mochi.db.exists("select 1 from hierarchy where project=? and class=? and parent=''", project_id, obj_class)
+	return handle.exists("select 1 from hierarchy where project=? and class=? and parent=''", project_id, row["class"])
 
-def would_create_cycle(object_id, new_parent_id):
+def would_create_cycle(object_id, new_parent_id, handle=None):
 	"""Check if setting new_parent_id as parent of object_id would create a cycle."""
 	if not new_parent_id:
 		return False
@@ -2839,7 +4121,7 @@ def would_create_cycle(object_id, new_parent_id):
 			return True
 		if not current:
 			return False
-		parent_row = mochi.db.row("select parent from objects where id=?", current)
+		parent_row = (handle or mochi.db).row("select parent from objects where id=?", current)
 		current = parent_row["parent"] if parent_row else ""
 	return True
 
@@ -2851,103 +4133,144 @@ def would_create_cycle(object_id, new_parent_id):
 # Answers an error label and status, or None once the parent is set or when it
 # was that one already. The values written are added to changes, which the
 # caller passes to values_broadcast after telling subscribers of the parent.
-def object_reparent(project_id, row, parent, user, now, changes):
+# Every read and write goes through handle, the caller's open transaction, each
+# object it changes takes its version for the change from versions
+# (version_take), and the activity entry's broadcast is added to events
+# (log_activity).
+def object_reparent(project_id, row, parent, user, now, changes, versions, handle, events):
 	object_id = row["id"]
 	old_parent = row["parent"]
 	if parent == old_parent:
 		return None
-	if parent and would_create_cycle(object_id, parent):
+	if parent and would_create_cycle(object_id, parent, handle):
 		return ("errors.cannot_set_parent_would_create_a_cycle", 400)
-	parent_class = ""
+	problem = hierarchy_check(project_id, row["class"], parent, handle)
+	if problem:
+		return problem
+	object_set(object_id, {"parent": parent, "updated": now}, handle)
+	version_take(versions, object_id, handle)
+	log_activity(object_id, user, "moved", "parent", old_parent, parent, handle, events)
 	if parent:
-		parent_row = mochi.db.row("select class from objects where id=? and project=?", parent, project_id)
-		if not parent_row:
-			return ("errors.parent_object_not_found", 404)
-		parent_class = parent_row["class"]
-	if not mochi.db.exists("select 1 from hierarchy where project=? and class=? and parent=?", project_id, row["class"], parent_class):
-		return ("errors.parent_hierarchy_disallowed", 400)
-	object_set(object_id, {"parent": parent, "updated": now})
-	log_activity(object_id, user, "moved", "parent", old_parent, parent)
-	if parent:
-		parent_values = mochi.db.rows('select field, value from "values" where object=?', parent) or []
+		parent_values = handle.rows('select field, value from "values" where object=?', parent) or []
 		parent_val_map = {v["field"]: v["value"] for v in parent_values}
-		views = mochi.db.rows("select columns, rows from views where project=?", project_id) or []
+		views = handle.rows("select columns, rows from views where project=?", project_id) or []
 		sync_fields = {}
 		for view in views:
 			if view["columns"]:
 				sync_fields[view["columns"]] = parent_val_map.get(view["columns"], "")
 			if view["rows"]:
 				sync_fields[view["rows"]] = parent_val_map.get(view["rows"], "")
-		values_cascade(project_id, [object_id] + get_all_descendants(object_id), sync_fields, now, changes)
+		values_cascade(project_id, [object_id] + get_all_descendants(object_id, 0, handle), sync_fields, now, changes, versions, handle)
 	return None
 
-# values_cascade(project_id, ids, values, now, changes): give each object of
-# ids those of values ({field: value}) its own class has the field for and
-# accepts, and leave it the rest. Fields are per class, so a child of another
-# class may lack the field, or not offer the option, its parent's move names.
-# Each object whose values change is added to changes as {"id", "values"}.
-def values_cascade(project_id, ids, values, now, changes):
+# hierarchy_check(project_id, obj_class, parent, handle) -> an error label and
+# status, or None when the hierarchy allows an object of obj_class under parent,
+# "" being the top level, judged on the parent's class as handle reads it.
+def hierarchy_check(project_id, obj_class, parent, handle):
+	parent_class = ""
+	if parent:
+		parent_row = handle.row("select class from objects where id=? and project=?", parent, project_id)
+		if not parent_row:
+			return ("errors.parent_object_not_found", 404)
+		parent_class = parent_row["class"]
+	if not handle.exists("select 1 from hierarchy where project=? and class=? and parent=?", project_id, obj_class, parent_class):
+		return ("errors.parent_hierarchy_disallowed", 400)
+	return None
+
+# children_check(project_id, object_id, obj_class, handle) -> (key, code) or
+# None: whether each of the object's children may stay under it once it is of
+# obj_class, read through handle, the change's transaction. A class change must
+# not leave children the hierarchy no longer allows under it.
+def children_check(project_id, object_id, obj_class, handle):
+	for child in handle.rows("select distinct class from objects where project=? and parent=?", project_id, object_id) or []:
+		if not handle.exists("select 1 from hierarchy where project=? and class=? and parent=?", project_id, child["class"], obj_class):
+			return ("errors.class_hierarchy_disallowed", 400)
+	return None
+
+# values_cascade(project_id, ids, values, now, changes, versions, handle): give
+# each object of ids those of values ({field: value}) its own class has the
+# field for and accepts, and leave it the rest. Fields are per class, so a child
+# of another class may lack the field, or not offer the option, its parent's
+# move names. Each object whose values change is added to changes as {"id",
+# "values", "updated", "version"}, its version for the change taken from
+# versions (version_take). Every read and write goes through handle, the
+# change's transaction.
+def values_cascade(project_id, ids, values, now, changes, versions, handle):
 	accepted = {}
 	for object_id in ids:
-		row = mochi.db.row("select class from objects where id=? and project=?", object_id, project_id)
+		row = handle.row("select class from objects where id=? and project=?", object_id, project_id)
 		if not row:
 			continue
 		taken = {}
 		for field, value in values.items():
 			key = (row["class"], field)
 			if key not in accepted:
-				accepted[key] = mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, row["class"], field) and validate_field_value(project_id, row["class"], field, value) == None
+				accepted[key] = handle.exists("select 1 from fields where project=? and class=? and id=?", project_id, row["class"], field) and validate_field_value(project_id, row["class"], field, value, handle) == None
 			if not accepted[key]:
 				continue
-			current = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field)
+			current = handle.row("select value from \"values\" where object=? and field=?", object_id, field)
 			if (current["value"] if current else "") == value:
 				continue
-			value_merge(object_id, field, value)
+			value_merge(object_id, field, value, handle)
 			taken[field] = value
 		if taken:
-			object_set(object_id, {"updated": now})
-			changes.append({"id": object_id, "values": taken})
+			object_set(object_id, {"updated": now}, handle)
+			changes.append({"id": object_id, "values": taken, "updated": now, "version": version_take(versions, object_id, handle)})
 
-# values_broadcast(project_id, changes, user): tell subscribers the values
-# values_cascade wrote, one values/update per object. Marked sync, as the
-# owner notifies no watcher of an object a cascade reached either.
-def values_broadcast(project_id, changes, user):
+# values_broadcast(project_id, changes, user, events): add to events, for
+# events_commit, the values/update events that tell subscribers the values
+# values_cascade wrote, one per object, with the owner's time and the object's
+# version. Marked sync, as the owner notifies no watcher of an object a cascade
+# reached either.
+def values_broadcast(project_id, changes, user, events):
 	for change in changes:
-		broadcast_event(project_id, "values/update", {
-			"project": project_id, "id": change["id"],
-			"values": change["values"], "user": user, "sync": True,
-		})
+		events.append({"event": "values/update", "data": {
+			"project": project_id, "id": change["id"], "updated": change["updated"],
+			"values": change["values"], "user": user, "sync": True, "version": change["version"],
+		}})
 
-def get_all_descendants(object_id, depth=0):
-	"""Get all descendant object IDs recursively."""
+def get_all_descendants(object_id, depth=0, handle=None):
+	"""Get all descendant object IDs recursively, through handle when one is
+	given."""
 	if depth >= 100:
 		return []
 	result = []
-	children = mochi.db.rows("select id from objects where parent=?", object_id)
+	children = (handle or mochi.db).rows("select id from objects where parent=?", object_id)
 	for child in (children or []):
 		result.append(child["id"])
-		result.extend(get_all_descendants(child["id"], depth + 1))
+		result.extend(get_all_descendants(child["id"], depth + 1, handle))
 	return result
 
 def delete_object_cascade(project_id, object_id, user=""):
-	"""Delete an object and all its children recursively."""
-	# First, recursively delete all children
-	children = mochi.db.rows("select id from objects where parent=?", object_id) or []
-	for child in children:
-		delete_object_cascade(project_id, child["id"], user)
+	"""Delete an object and every object of the project under it, children
+	before their parents, each with a broadcast."""
+	for current in reversed(tree_collect(object_id, "select id from objects where parent=? and project=?", project_id, "select count(*) as count from objects where project=?", project_id)):
+		delete_object_local(project_id, current)
+		broadcast_event(project_id, "object/delete", {"project": project_id, "id": current, "user": user})
 
-	# Then delete this object's related data
-	row_remove("requests", "object=?", [object_id])
-	attachment_clear(object_id)
-	row_remove("watchers", "object=?", [object_id])
-	mochi.db.execute("delete from activity where object=?", object_id)
-	delete_object_comments(object_id, project_id)
-	values_remove_object(object_id)
-	row_remove("links", "source=? or target=?", [object_id, object_id])
-	object_remove(object_id)
-
-	# Broadcast delete event for each object
-	broadcast_event(project_id, "object/delete", {"project": project_id, "id": object_id, "user": user})
+# tree_collect(root, children, scope, size, bound) -> root and every row under
+# it, breadth-first, each once: children is the query answering a row's
+# children (its parent, then scope), size the one counting the rows there may
+# be (bound). Collected over a visited set before anything is deleted, so a
+# parent loop - an object or a comment its own parent, or two naming each
+# other, which an owner can send a replica - ends rather than recursing
+# without end.
+def tree_collect(root, children, scope, size, bound):
+	order = [root]
+	seen = {root: True}
+	level = [root]
+	for _ in range(mochi.db.row(size, bound)["count"] + 1):
+		following = []
+		for parent in level:
+			for child in mochi.db.rows(children, parent, scope) or []:
+				if child["id"] not in seen:
+					seen[child["id"]] = True
+					following.append(child["id"])
+		if not following:
+			break
+		order.extend(following)
+		level = following
+	return order
 
 # Delete an object's attachments, or with kind "comment" a comment's. `preserve`
 # keeps rows whose bytes live here (entity == ""): resync repair may drop
@@ -2959,10 +4282,15 @@ def prune_attachments(object_id, project_id, preserve, kind="object"):
 		if preserve and not att["entity"]:
 			kept += 1
 			continue
-		attachment_delete(att["id"])
+		attachment_delete(att["id"])  # attachment-ok: rows of an object or comment its gated caller is deleting, listed under the project
 	if kept:
 		mochi.log.debug("prune_attachments: kept " + str(kept) + " locally-stored attachment(s) for " + str(object_id))
 
+# delete_object_local(project_id, object_id, preserve=False) deletes one object
+# and every row hanging off it, children of the object row before it for their
+# foreign keys: the owner's delete (delete_object_cascade), a subscriber's own
+# once its owner has agreed, and a replica's object/delete all go through here,
+# so a table added later cannot be left out of one of them.
 def delete_object_local(project_id, object_id, preserve=False):
 	row_remove("requests", "object=?", [object_id])
 	prune_attachments(object_id, project_id, preserve)
@@ -2990,19 +4318,18 @@ def object_replicate(project_id, answer, obj_class, parent, title, title_field, 
 	if not identifier(object_id) or foreign_object(object_id, project_id):
 		return False
 	now = mochi.time.now()
-	rank = answer.get("rank")
-	if not rank_canonical(rank):
-		rank = safe_int(rank)
+	version = owner_version(answer.get("version")) or 0
 	if not mochi.db.exists("select 1 from objects where id=?", object_id):
-		object_merge({"id": object_id, "project": project_id, "class": obj_class, "number": safe_int(answer.get("number")), "parent": parent, "rank": rank, "created": safe_int(answer.get("created")) or now, "updated": safe_int(answer.get("updated")) or now})
-	if title and title_field:
-		value_merge(object_id, title_field, title)
-	values = answer.get("values")
-	if type(values) == "dict" and object_bound(project_id, object_id):
-		for field, value in values.items():
-			if type(field) != "string" or type(value) != "string" or value_refused(project_id, object_id, field, value):
-				continue
-			value_merge(object_id, field, value)
+		object_merge({"id": object_id, "project": project_id, "class": obj_class, "number": safe_int(answer.get("number")), "parent": parent, "rank": rank_copy(answer.get("rank")), "created": safe_int(answer.get("created")) or now, "updated": safe_int(answer.get("updated")) or now, "version": version})
+	# The create's broadcast, and a later change's, may have landed first: the
+	# values of a copy past the answer's version then stand.
+	if not mochi.db.exists("select 1 from objects where id=? and version>?", object_id, version):
+		if title and title_field:
+			value_merge(object_id, title_field, title)
+		values = answer.get("values")
+		if type(values) == "dict" and object_bound(project_id, object_id):
+			for field, value in values.items():
+				value_write(project_id, object_id, field, value)
 	row_set("projects", "id=?", [project_id], {"updated": now})
 	# Auto-watch creator locally so subscriber gets notifications
 	row_merge("watchers", ["object", "user"], {"object": object_id, "user": user_id, "created": now})
@@ -3034,7 +4361,7 @@ def action_object_list(a):
 		query += " and o.parent=?"
 		params.append(parent_filter)
 
-	query += " order by o.rank asc, o.created desc"
+	query += " order by o.rank asc, o.created desc, o.id desc"
 
 	rows = mochi.db.rows(query, *params) or []
 
@@ -3067,7 +4394,23 @@ def action_object_list(a):
 		"select w.object from watchers w join objects o on o.id=w.object where o.project=? and w.user=?",
 		project_id, a.user.identity.id) or []
 
-	return {"data": {"objects": objects, "watched": [w["object"] for w in watched]}}
+	return {"data": {"objects": objects, "watched": [w["object"] for w in watched], "people": objects_people(project_id, objects)}}
+
+# objects_people(project_id, objects) -> {id: name}: the name of every person a
+# user field of the objects names, resolved here (person_name), so the clients
+# name a person in one place whether or not the project's roster holds them: a
+# replica has no roster of its own, and a person picked from the directory
+# need never have joined.
+def objects_people(project_id, objects):
+	user = {}
+	for f in mochi.db.rows("select class, id from fields where project=? and fieldtype='user'", project_id) or []:
+		user[(f["class"], f["id"])] = True
+	people = {}
+	for obj in objects:
+		for field, value in obj["values"].items():
+			if value and (obj["class"], field) in user and value not in people and mochi.text.valid(value, "entity"):
+				people[value] = person_name(value, project_id)
+	return people
 
 def action_object_create(a):
 
@@ -3085,7 +4428,7 @@ def action_object_create(a):
 	parent = a.input("parent") or ""
 	title = a.input("title") or ""
 
-	if len(title) > 500:
+	if check_length(title, 500):
 		a.error.label(400, "errors.title_too_long")
 		return
 
@@ -3095,37 +4438,7 @@ def action_object_create(a):
 		a.error.label(400, problem)
 		return
 
-	# Look up the title field for this class
-	title_field_row = mochi.db.row("select title from classes where project=? and id=?", project_id, obj_class)
-	title_field = title_field_row["title"] if title_field_row else ""
-
-	if project["owner"] != 1:
-		result = forward_to_owner(a, project_id, "object/create", {
-			"project": project_id, "class": obj_class,
-			"title": title, "parent": parent, "values": values,
-		})
-		if result and result.get("data"):
-			if not object_replicate(project_id, result["data"], obj_class, parent, title, title_field, a.user.identity.id):
-				a.error.label(502, "errors.no_object_returned")
-				return
-		return result
-
-	if not check_project_access(a.user.identity.id, project_id, "write"):
-		a.error.label(403, "errors.access_denied")
-		return
-
-	# The same helper a forwarded object/create reaches.
-	created = do_object_create(project_id, project, {"class": obj_class, "parent": parent, "title": title, "values": values}, a.user.identity.id)
-	if "error" in created:
-		a.error.label(created.get("code", 500), created["error"], **(created.get("args") or {}))
-		return
-
-	return {"data": {
-		"id": created["id"],
-		"number": created["number"],
-		"readable": created["readable"],
-		"values": created["values"],
-	}}
+	return respond(a, object_create(a.user, project_id, project, {"class": obj_class, "parent": parent, "title": title, "values": values}))
 
 def action_object_get(a):
 
@@ -3158,12 +4471,12 @@ def action_object_get(a):
 	# Check if user is watching
 	watching = mochi.db.exists("select 1 from watchers where object=? and user=?", object_id, a.user.identity.id)
 
-	# Clear notifications for this object if watching
-	if watching:
-		mochi.service.call("notifications", "clear/object", object_id)
+	# The user has seen the item: its notifications, filed under it (notify),
+	# are read. A mention reaches someone who does not watch it too.
+	mochi.service.call("notifications", "clear/object", object_id)
 
 	# Get requests (merge requests etc.)
-	requests = mochi.db.rows("select id, object, type, repository, source, target, status, title, description, draft, created, updated from requests where object=?", object_id) or []
+	requests = mochi.db.rows("select " + REQUEST_COLUMNS + " from requests where object=?", object_id) or []
 
 	# Get comment count
 	comment_row = mochi.db.row("select count(*) as count from comments where object=?", object_id)
@@ -3187,6 +4500,126 @@ def action_object_get(a):
 		"requests": requests,
 		"comments": {"count": comment_count},
 	}}
+
+# object_update(project_id, row, parent, new_class, user_id) -> the answer, or
+# {"error", "code"}: give the object in row the parent (None keeps it) and class
+# (None or "" keeps it) an update action or a forwarded one asks for. The
+# object's id, class and parent are read again under the lock, since a move or
+# an update beside this one may have changed them since row was read, and the
+# hierarchy, whether anything changes and the activity's old values are judged
+# on what it holds then. The hierarchy is judged on the class and parent the
+# object ends with: a new class under the parent it keeps, or under the one it
+# takes, which the reparent judges. The class is written first, so the
+# reparent's cascade gives the object the values its new class holds. A new
+# parent names no place among its children, so the object goes after the last
+# of them, under the write lock that mints its key, with the values the
+# reparent cascades, in one transaction; subscribers are told before it commits
+# (events_commit). The answer names the parent, class and keys written, with
+# the owner's time and the object's version for them (version_take), which the
+# subscriber that forwarded the update writes.
+def object_update(project_id, row, parent, new_class, user_id):
+	object_id = row["id"]
+	now = change_time()
+	changes = []
+	events = []
+	ranks = []
+	versions = {}
+	if parent:
+		reparent_hold()
+	handle = rank_transaction(object_id)
+	row = handle.row("select id, class, parent from objects where id=? and project=?", object_id, project_id)
+	if not row:
+		handle.rollback()
+		return {"error": "errors.object_not_found", "code": 404}
+	target = new_class if new_class else row["class"]
+	moved = parent != None and parent != row["parent"]
+	if target != row["class"]:
+		problem = None if moved else hierarchy_check(project_id, target, row["parent"], handle)
+		if problem and problem[1] == 400:
+			problem = ("errors.class_hierarchy_disallowed", 400)
+		if not problem:
+			problem = children_check(project_id, object_id, target, handle)
+		if problem:
+			handle.rollback()
+			return {"error": problem[0], "code": problem[1]}
+		object_set(object_id, {"class": target}, handle)
+		log_activity(object_id, user_id, "updated", "class", row["class"], target, handle, events)
+	if moved:
+		problem = object_reparent(project_id, {"id": object_id, "class": target, "parent": row["parent"]}, parent, user_id, now, changes, versions, handle, events)
+		if problem:
+			handle.rollback()
+			return {"error": problem[0], "code": problem[1]}
+		key = rank_after_all(project_id, object_id, handle)
+		handle.execute("update objects set rank=? where id=?", key, object_id)
+		ranks.append({"id": object_id, "rank": key, "updated": now})
+	object_set(object_id, {"updated": now}, handle)
+	version = version_take(versions, object_id, handle)
+	for r in ranks:
+		r["version"] = version
+
+	parent = parent if parent != None else row["parent"]
+	events.append({"event": "object/update", "data": {
+		"project": project_id, "id": object_id, "parent": parent, "class": target, "version": version,
+		"user": user_id, "updated": now,
+	}})
+	# After the parent: a value names an object, which a subscriber pulls the
+	# project for when it lacks one.
+	values_broadcast(project_id, changes, user_id, events)
+	rank_broadcast(project_id, ranks, now, user_id, events)
+	events_commit(project_id, events, handle)
+	return {"success": True, "updated": now, "version": version, "parent": parent, "class": target, "ranks": ranks}
+
+# update_answer(project_id, object_id, answer, parent, new_class): write to this
+# copy what the owner's answer to a forwarded update says it wrote, with the
+# owner's time, so this copy's updated does not run ahead of the owner's next
+# object/update. An answer carrying the object's version is written only past
+# the copy's (answer_claim); one from an owner that predates versions, only
+# when no older than the copy's time. An owner that predates naming the parent
+# and class it wrote is taken to have written those asked for (parent and
+# new_class). A class this copy does not hold yet, from a class event that has
+# not landed, would fail the write's foreign key after the owner made the
+# change, so it is left to a pull of the project, which brings both, put off
+# past the request (resync_defer): a pull runs for up to SCHEMA_TIME, longer
+# than a client waits.
+def update_answer(project_id, object_id, answer, parent, new_class):
+	answer = answer if type(answer) == "dict" else {}
+	now = owner_time(answer.get("updated")) or mochi.time.now()
+	version = owner_version(answer.get("version"))
+	if type(answer.get("parent")) == "string":
+		parent = answer["parent"]
+	if type(answer.get("class")) == "string":
+		new_class = answer["class"]
+	changes = {"updated": now}
+	if parent != None:
+		changes["parent"] = parent
+	pull = False
+	if new_class:
+		if mochi.db.exists("select 1 from classes where project=? and id=?", project_id, new_class):
+			changes["class"] = new_class
+		else:
+			pull = True
+	handle = mochi.db.transaction()
+	missing = False
+	if version != None:
+		# A class left to the pull leaves the copy short of the change, so its
+		# version is not recorded and the broadcast still lands.
+		if answer_claim(project_id, object_id, version, not pull, handle):
+			for r in sequence(answer.get("ranks")):
+				if type(r) == "dict" and r.get("id") == object_id and rank_valid(r.get("rank")):
+					changes["rank"] = r["rank"]
+			object_set(object_id, changes, handle)
+	else:
+		local = handle.row("select updated from objects where id=? and project=?", object_id, project_id)
+		if not local or (local["updated"] or 0) > now:
+			handle.rollback()
+			if pull:
+				resync_defer(project_id, False, 0)
+			return
+		object_set(object_id, changes, handle)
+		missing = ranks_apply(project_id, answer.get("ranks"), now, True, handle)[1]
+	handle.commit()
+	if pull or missing:
+		resync_defer(project_id, False, 0)
 
 def action_object_update(a):
 
@@ -3212,59 +4645,14 @@ def action_object_update(a):
 			params["class"] = c
 		result = forward_to_owner(a, project_id, "object/update", params)
 		if result and object_bound(project_id, object_id):
-			now = mochi.time.now()
-			if a.input("parent") != None:
-				object_set(object_id, {"parent": p, "updated": now})
-			if c:
-				object_set(object_id, {"class": c, "updated": now})
+			update_answer(project_id, object_id, result.get("data"), p, c)
 		return result
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
-		return
-
-	row = mochi.db.row("select * from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	now = mochi.time.now()
-
-	# Update parent if provided
-	parent = a.input("parent")
-	changes = []
-	if parent != None:
-		problem = object_reparent(project_id, row, parent, a.user.identity.id, now, changes)
-		if problem:
-			a.error.label(problem[1], problem[0])
-			return
-	# Update class if provided
-	new_class = a.input("class")
-	if new_class and new_class != row["class"]:
-		# Verify class exists
-		class_row = mochi.db.row("select id from classes where project=? and id=?", project_id, new_class)
-		if class_row:
-			object_set(object_id, {"class": new_class, "updated": now})
-			log_activity(object_id, a.user.identity.id, "updated", "class", row["class"], new_class)
-
-	object_set(object_id, {"updated": now})
-
-	broadcast_event(project_id, "object/update", {
-		"project": project_id, "id": object_id,
-		"parent": parent if a.input("parent") != None else row["parent"],
-		"class": new_class if new_class and new_class != row["class"] else row["class"],
-		"user": a.user.identity.id,
-		"updated": now
-	})
-	# After the parent: a subscriber applying a value stamps the object with its
-	# own time, which an object/update sent after it would then lose to.
-	values_broadcast(project_id, changes, a.user.identity.id)
-
-	return {"data": {"success": True}}
+	return respond(a, do_object_update(project_id, project, {"object": object_id, "parent": a.input("parent"), "class": a.input("class")}, a.user.identity.id))
 
 def action_object_delete(a):
 
@@ -3285,32 +4673,14 @@ def action_object_delete(a):
 			"project": project_id, "object": object_id,
 		})
 		if result and object_bound(project_id, object_id):
-			row_remove("requests", "object=?", [object_id])
-			row_remove("watchers", "object=?", [object_id])
-			mochi.db.execute("delete from activity where object=?", object_id)
-			delete_object_comments(object_id, project_id)
-			values_remove_object(object_id)
-			row_remove("links", "source=? or target=?", [object_id, object_id])
-			object_remove(object_id)
+			delete_object_local(project_id, object_id)
 		return result
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
-		return
-
-	row = mochi.db.row("select id from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	# Cascade delete this object and all its children
-	delete_object_cascade(project_id, object_id, a.user.identity.id)
-
-	return {"data": {"success": True}}
+	return respond(a, do_object_delete(project_id, project, {"object": object_id}, a.user.identity.id))
 
 def action_object_move(a):
 	"""Quick action to move object to a new status and/or rank (for drag-drop)."""
@@ -3333,281 +4703,250 @@ def action_object_move(a):
 
 	object_id = a.input("object")
 
+	# The column (field and value; clear empties it, an empty value keeps it),
+	# the lane, the parent and the place a drop names, as the owner's
+	# do_object_move takes them.
+	params = {
+		"project": project_id, "object": object_id,
+		"field": a.input("field") or "", "value": a.input("value"),
+		"rank": a.input("rank"),
+	}
+	rf, rv = row_input(a.input("row"))
+	if rf:
+		params["row"] = {"field": rf, "value": rv}
+	parent = a.input("parent")
+	if parent != None:
+		params["parent"] = parent
+	sp = a.input("scope")
+	if sp == None:
+		sp = parent
+	if sp != None:
+		params["scope"] = sp
+	for side in ["after", "before"]:
+		if a.input(side):
+			params[side] = a.input(side)
+	if a.input("promote") == "true":
+		params["promote"] = "true"
+	if a.input("clear") == "true":
+		params["clear"] = "true"
+
 	if project["owner"] != 1:
-		params = {
-			"project": project_id, "object": object_id,
-			"field": a.input("field") or "", "value": a.input("value"),
-			"rank": a.input("rank"),
-		}
-		rf, rv = row_input(a.input("row"))
-		if rf:
-			params["row"] = {"field": rf, "value": rv}
-		parent = a.input("parent")
-		if parent != None:
-			params["parent"] = parent
-		sp = a.input("scope")
-		if sp == None:
-			sp = parent
-		if sp != None:
-			params["scope"] = sp
-		if a.input("promote") == "true":
-			params["promote"] = "true"
 		result = forward_to_owner(a, project_id, "object/move", params)
 		if result and object_bound(project_id, object_id):
-			now = mochi.time.now()
-			field = a.input("field") or ""
-			value = a.input("value")
-			rank = a.input("rank")
-			if value:
-				value_merge(object_id, field, value)
-			# Before the rank: the key is placed among the new parent's children.
-			if parent != None:
-				object_set(object_id, {"parent": parent, "updated": now})
-			if rank:
-				old_value_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field)
-				old_value = old_value_row["value"] if old_value_row else ""
-				target_value = value if value else old_value
-				# Fractional key between the neighbours at the drop slot (#53): one
-				# write, converges under multi-master — no whole-scope renumber.
-				new_key = rank_move_key(project_id, object_id, field, target_value, sp, int(rank))
-				object_set(object_id, {"rank": new_key, "updated": now})
-			if rf:
-				value_merge(object_id, rf, rv)
-			if a.input("promote") == "true":
-				object_set(object_id, {"parent": "", "updated": now})
-			object_set(object_id, {"updated": now})
+			move_answer(project_id, object_id, result.get("data"))
 		return result
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
-		return
+	return respond(a, do_object_move(project_id, project, params, a.user.identity.id))
 
-	row = mochi.db.row("select id, class, rank, parent from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		a.error.label(404, "errors.object_not_found")
-		return
-	if a.input("promote") == "true" and not promotable(project_id, object_id, row["class"]):
-		a.error.label(400, "errors.parent_hierarchy_disallowed")
-		return
-
-	old_rank = row["rank"]
-	obj_class = row["class"]
-	field = a.input("field") or ""
-	value = a.input("value")  # New column value
-	new_rank = a.input("rank")
-
-	# Every value the move writes is checked before it changes anything.
-	row_field, row_value = row_input(a.input("row"))
-	invalid = move_check(project_id, obj_class, field, value, row_field, row_value)
-	if invalid:
-		a.error.label(400, invalid["key"], **(invalid.get("args") or {}))
-		return
-
-	# A drop into another parent's children at a position: the new parent and
-	# the place among its children go in one move, not an update and then a
-	# move. A promote is the same change to the top level, so not both.
-	parent = a.input("parent")
-	if parent != None and a.input("promote") == "true":
-		a.error.label(400, "errors.invalid_value")
-		return
-	parent_changed = False
+# object_move(project_id, row, move, user_id, notify=False) -> the answer, or
+# {"error", "code", "args"}: move the object row names (its id) as a move action
+# or a forwarded one asks. move holds the field and value of the column it goes
+# into (clear empties it, an empty value keeps it), its lane as lane and row,
+# the parent it goes under (None keeps it) or promote to the top level, and its
+# place (move_rank): after and before, the objects it was dropped between, or
+# rank, a position within scope, which is the parent when none is named. The
+# object's id, class and parent are read again under the lock, since a move or
+# an update beside this one may have changed them since row was read, and the
+# promote's hierarchy, every value the move writes (move_check), whether the
+# parent changes and the activity's old values are judged on what it holds
+# then, before anything is written. The parent, the values, the lane and the
+# keys are written in one transaction, under the write lock its keys are minted
+# under, so a failure leaves no change subscribers are not told of; they are
+# told before it commits (events_commit). notify tells the owner of the values
+# it wrote (values_notify), once it has. The answer names
+# the parent and values the move wrote and every key, with the owner's time and
+# the object's version for the move (version_take).
+def object_move(project_id, row, move, user_id, notify=False):
+	object_id = row["id"]
+	field = move["field"]
+	parent = move["parent"]
+	scope = move["scope"] if move["scope"] != None else parent
+	now = change_time()
 	changes = []
+	events = []
+	if parent:
+		reparent_hold()
+	handle = rank_transaction(object_id)
+	versions = {}
+	row = handle.row("select id, class, parent from objects where id=? and project=?", object_id, project_id)
+	if not row:
+		handle.rollback()
+		return {"error": "errors.object_not_found", "code": 404}
+	if move["promote"] and not promotable(project_id, row, handle):
+		handle.rollback()
+		return {"error": "errors.parent_hierarchy_disallowed", "code": 400}
+	invalid = move_check(project_id, row["class"], field, move["value"], move["lane"], move["row"], move["clear"], handle) or move_place_check(object_id, move["after"], move["before"])
+	if invalid:
+		handle.rollback()
+		return {"error": invalid["key"], "args": invalid.get("args"), "code": 400}
+	parent_changed = False
 	if parent != None:
-		problem = object_reparent(project_id, row, parent, a.user.identity.id, mochi.time.now(), changes)
+		problem = object_reparent(project_id, row, parent, user_id, now, changes, versions, handle, events)
 		if problem:
-			a.error.label(problem[1], problem[0])
-			return
+			handle.rollback()
+			return {"error": problem[0], "code": problem[1]}
 		parent_changed = parent != row["parent"]
 
-	# Get old field value
-	old_value_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field)
-	old_value = old_value_row["value"] if old_value_row else ""
-
-	# Determine target value (use provided or keep current)
-	target_value = value if value else old_value
+	# The value it moves into: none for a clear, the one sent, or its own, which
+	# the reparent above may have given it.
+	current = handle.row("select value from \"values\" where object=? and field=?", object_id, field)
+	old_value = current["value"] if current else ""
+	target_value = "" if move["clear"] else (move["value"] if move["value"] else old_value)
+	# Fault point "fail/column": the owner keeps the object's value whatever
+	# the move asks, as a broken owner may.
+	if development("fail/column", False):
+		target_value = old_value
 	value_changed = old_value != target_value
-
-	# Handle field value change
 	if value_changed:
-		value_merge(object_id, field, target_value)
-		log_activity(object_id, a.user.identity.id, "updated", field, old_value, target_value)
+		value_merge(object_id, field, target_value, handle)
+		log_activity(object_id, user_id, "updated", field, old_value, target_value, handle, events)
 
-	# Handle rank change. Fractional key between the neighbours at the drop slot
-	# (#53): one write, converges under multi-master — no whole-scope renumber.
-	scope_parent = a.input("scope")
-	if scope_parent == None:
-		scope_parent = parent
-	if a.input("rank") != None:
-		new_key = rank_move_key(project_id, object_id, field, target_value, scope_parent, int(new_rank))
-		object_set(object_id, {"rank": new_key})
-	elif value_changed:
-		# Moving to a new column without a specific rank — append to its end.
-		# Anchor on the project-wide max for a globally-unique key (see
-		# rank_after_all); project-max >= the column's last, so it still lands last.
-		new_key = rank_after_all(project_id, object_id)
-		object_set(object_id, {"rank": new_key})
+	# The lane, for a drop in a board's swimlane
+	lane = move["lane"]
+	lane_changed = False
+	if lane:
+		current = handle.row("select value from \"values\" where object=? and field=?", object_id, lane)
+		old_lane = current["value"] if current else ""
+		if old_lane != move["row"]:
+			value_merge(object_id, lane, move["row"], handle)
+			log_activity(object_id, user_id, "updated", lane, old_lane, move["row"], handle, events)
+			lane_changed = True
 
-	# Handle row field change (for swimlane drag-drop)
-	row_changed = False
-	if row_field:
-		old_row_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, row_field)
-		old_row_value = old_row_row["value"] if old_row_row else ""
-		if old_row_value != row_value:
-			value_merge(object_id, row_field, row_value)
-			log_activity(object_id, a.user.identity.id, "updated", row_field, old_row_value, row_value)
-			row_changed = True
-
-	# Handle promote (clear parent — for child dragged to different column/row)
-	promote = a.input("promote") == "true"
-	if promote:
-		old_parent_row = mochi.db.row("select parent from objects where id=?", object_id)
-		old_parent = old_parent_row["parent"] if old_parent_row else ""
+	# A promote clears the parent, for a child dragged to a column or lane
+	if move["promote"]:
+		current = handle.row("select parent from objects where id=?", object_id)
+		old_parent = current["parent"] if current else ""
 		if old_parent:
-			object_set(object_id, {"parent": "", "updated": mochi.time.now()})
-			log_activity(object_id, a.user.identity.id, "moved", "parent", old_parent, "")
+			object_set(object_id, {"parent": ""}, handle)
+			log_activity(object_id, user_id, "moved", "parent", old_parent, "", handle, events)
 			parent = ""
 			parent_changed = True
 
-	now = mochi.time.now()
-	object_set(object_id, {"updated": now})
+	ranks = move_rank(project_id, object_id, {
+		"field": field, "value": target_value, "lane": lane, "row": move["row"], "parent": scope, "class": row["class"],
+	}, {"after": move["after"], "before": move["before"], "rank": move["rank"]}, value_changed, versions, handle)
 
-	# Subscribers learn a new parent the way object/update tells them of one.
-	if parent_changed:
-		broadcast_event(project_id, "object/update", {
-			"project": project_id, "id": object_id, "parent": parent,
-			"class": row["class"], "user": a.user.identity.id, "updated": now,
-		})
-
-	# Cascade status/row changes to the descendants that take them
+	# Cascade the column and lane to the descendants that take them
 	updated_values = {}
 	if value_changed:
 		updated_values[field] = target_value
-	if row_changed:
-		updated_values[row_field] = row_value
+	if lane_changed:
+		updated_values[lane] = move["row"]
 	if updated_values:
-		values_cascade(project_id, get_all_descendants(object_id), updated_values, mochi.time.now(), changes)
-	values_broadcast(project_id, changes, a.user.identity.id)
+		values_cascade(project_id, get_all_descendants(object_id, 0, handle), updated_values, now, changes, versions, handle)
+	object_set(object_id, {"updated": now}, handle)
+	# A move counts as a change of the object whatever it wrote, as its time
+	# moves on.
+	version = version_take(versions, object_id, handle)
+	final = handle.row("select parent from objects where id=?", object_id)
 
+	# Subscribers learn a new parent the way object/update tells them of one.
+	if parent_changed:
+		events.append({"event": "object/update", "data": {
+			"project": project_id, "id": object_id, "parent": final["parent"],
+			"class": row["class"], "user": user_id, "updated": now, "version": version,
+		}})
+	values_broadcast(project_id, changes, user_id, events)
 	if updated_values:
-		broadcast_event(project_id, "values/update", {
-			"project": project_id, "id": object_id,
-			"values": updated_values, "user": a.user.identity.id
-		})
+		events.append({"event": "values/update", "data": {
+			"project": project_id, "id": object_id, "updated": now,
+			"values": updated_values, "user": user_id, "version": version,
+		}})
+	# The keys the move wrote: the moved object's, with the time it changed, and
+	# any a tied neighbour or a spread took.
+	for r in ranks:
+		if r["id"] == object_id:
+			r["updated"] = now
+	rank_broadcast(project_id, ranks, now, user_id, events)
+	events_commit(project_id, events, handle)
+	if notify:
+		values_notify(project_id, object_id, user_id, updated_values, version)
 
-	# Only the moved object's fractional key changed (#53), so broadcast just that
-	# one row — no whole-scope read, no N-row replication. event_object_ranks
-	# applies each entry by id, so a single-element list converges everywhere.
-	if a.input("rank") != None:
-		moved = mochi.db.row("select rank from objects where id=? and project=?", object_id, project_id)
-		if moved:
-			broadcast_event(project_id, "object/ranks", {
-				"project": project_id,
-				"ranks": [{"id": object_id, "rank": moved["rank"]}],
-				"user": a.user.identity.id,
-			})
+	# The values the move wrote on the object, those its new parent gave it
+	# first, for the subscriber that forwarded it to write as they are.
+	written = {}
+	for change in changes:
+		if change["id"] == object_id:
+			written.update(change["values"])
+	if field:
+		written[field] = target_value
+	if lane:
+		written[lane] = move["row"]
+	return {"success": True, "ranks": ranks, "updated": now, "parent": final["parent"], "values": written, "version": version}
 
-	return {"data": {"success": True}}
+# move_answer(project_id, object_id, answer): write to this copy what the
+# owner's answer to a forwarded move says it wrote: the object's parent and
+# values and every key, with the owner's time, so this copy's updated does not
+# run ahead of the owner's next object/update. With the object's version, each
+# object is written only past the copy's version for it (answer_claim, and
+# ranks_apply for the keys of the others); from an owner that predates
+# versions, only when the answer is no older than the copy's time. An owner
+# that predates naming the parent and values it wrote may not have written
+# those asked for, so nothing is written: its broadcasts bring the move.
+def move_answer(project_id, object_id, answer):
+	answer = answer if type(answer) == "dict" else {}
+	now = owner_time(answer.get("updated"))
+	if not now or type(answer.get("parent")) != "string" or type(answer.get("values")) != "dict":
+		return
+	version = owner_version(answer.get("version"))
+	handle = mochi.db.transaction()
+	if version != None:
+		ranks = []
+		changes = {"parent": answer["parent"], "updated": now}
+		for r in sequence(answer.get("ranks")):
+			if type(r) == "dict" and r.get("id") == object_id:
+				if rank_valid(r.get("rank")):
+					changes["rank"] = r["rank"]
+			else:
+				ranks.append(r)
+		if answer_claim(project_id, object_id, version, True, handle):
+			answer_values(project_id, object_id, answer["values"], handle)
+			object_set(object_id, changes, handle)
+	else:
+		ranks = answer.get("ranks")
+		local = handle.row("select updated from objects where id=? and project=?", object_id, project_id)
+		if local and (local["updated"] or 0) <= now:
+			answer_values(project_id, object_id, answer["values"], handle)
+			object_set(object_id, {"parent": answer["parent"], "updated": now}, handle)
+	# The keys the owner wrote, any it untied or spread, so this copy orders the
+	# objects as the owner does.
+	missing = ranks_apply(project_id, ranks, now, True, handle)[1]
+	handle.commit()
+	if missing:
+		resync_defer(project_id, False, 0)
+
+# answer_values(project_id, object_id, values, handle): write the values an
+# owner's answer names for object_id, each a string a field may hold
+# (value_refused), through handle.
+def answer_values(project_id, object_id, values, handle):
+	for field, value in values.items():
+		value_write(project_id, object_id, field, value, handle)
+
+# answer_claim(project_id, object_id, version, record, handle) -> whether this
+# copy takes what an owner's answer to a forwarded change says it wrote of
+# object_id at version: only when the copy's version is not past it, since a
+# later change's broadcast may have landed first. At the version itself, one of
+# the change's own events has landed, and the answer, the whole of what the
+# change wrote of the object, brings what the others carry. With record, the
+# copy keeps the version only when it is the next after its own: it then holds
+# every change before it, where one still on its way would be dropped as
+# older. An answer further ahead is written without it, and the broadcasts
+# between bring the copy up to it. Reads and writes go through handle.
+def answer_claim(project_id, object_id, version, record, handle):
+	local = handle.row("select version from objects where id=? and project=?", object_id, project_id)
+	if not local or (local["version"] or 0) > version:
+		return False
+	if record and (local["version"] or 0) == version - 1:
+		object_set(object_id, {"version": version}, handle)
+	return True
 
 # ============================================================================
 # Value Actions
 # ============================================================================
-
-def action_values_set(a):
-	"""Set multiple field values at once."""
-
-	project_id = resolve_project(a)
-	if not project_id:
-		a.error.label(400, "errors.project_id_required")
-		return
-
-	project = get_project(project_id)
-	if not project:
-		a.error.label(404, "errors.project_not_found")
-		return
-
-	object_id = a.input("object")
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
-		return
-
-	row = mochi.db.row("select id, class from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	# Get valid fields for this class
-	valid_fields = {}
-	field_types = {}
-	field_rows = mochi.db.rows("select id, name, fieldtype from fields where project=? and class=?", project_id, row["class"]) or []
-	for f in field_rows:
-		valid_fields[f["id"]] = f["name"]
-		field_types[f["id"]] = f["fieldtype"]
-
-	if project["owner"] != 1:
-		values = {}
-		for field_id in valid_fields:
-			if a.input(field_id) != None:
-				values[field_id] = str(a.input(field_id))
-		result = forward_to_owner(a, project_id, "values/set", {
-			"project": project_id, "object": object_id, "values": values,
-		})
-		if result and object_bound(project_id, object_id):
-			for field_id, value in values.items():
-				value_merge(object_id, field_id, value)
-		return result
-
-	if not check_project_access(a.user.identity.id, project_id, "write"):
-		a.error.label(403, "errors.access_denied")
-		return
-
-	now = mochi.time.now()
-	changes = []
-
-	# Process each field from input
-	for field_id in valid_fields:
-		if a.input(field_id) == None:
-			continue
-		new_value = a.input(field_id)
-		if len(str(new_value)) > 50000:
-			a.error.label(400, "errors.value_too_long")
-			return
-		invalid = validate_field_value(project_id, row["class"], field_id, new_value)
-		if invalid:
-			a.error.label(400, invalid["key"], **(invalid.get("args") or {}))
-			return
-		# Get old value
-		old_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field_id)
-		old_value = old_row["value"] if old_row else ""
-
-		if str(new_value) != old_value:
-			value_merge(object_id, field_id, str(new_value))
-			log_activity(object_id, a.user.identity.id, "updated", field_id, old_value, str(new_value))
-			changes.append(field_id)
-
-	if changes:
-		object_set(object_id, {"updated": now})
-		# Collect changed values for broadcast
-		changed_values = {}
-		for fid in changes:
-			val = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, fid)
-			if val:
-				changed_values[fid] = val["value"]
-		broadcast_event(project_id, "values/update", {
-			"project": project_id, "id": object_id, "values": changed_values,
-			"user": a.user.identity.id
-		})
-		# Auto-watch assigned users
-		for fid in changes:
-			if field_types.get(fid) == "user":
-				assigned = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, fid)
-				if assigned and assigned["value"]:
-					row_merge("watchers", ["object", "user"], {"object": object_id, "user": assigned["value"], "created": now})
-
-	return {"data": {"success": True, "changed": changes}}
 
 def action_value_set(a):
 	"""Set a single field value."""
@@ -3629,62 +4968,77 @@ def action_value_set(a):
 		})
 		if result and object_bound(project_id, a.input("object")):
 			# Update local cache so subsequent reads reflect the change
-			value_merge(a.input("object"), a.input("field"), a.input("value") or "")
+			values_answer(project_id, a.input("object"), result.get("data"), {a.input("field"): a.input("value") or ""})
 		return result
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	object_id = a.input("object")
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
+	return respond(a, do_value_set(project_id, project, {"object": a.input("object"), "field": a.input("field"), "value": a.input("value") or ""}, a.user.identity.id))
+
+# values_write(project_id, object_id, values, user_id) -> (written, version,
+# now): write values ({field: value}, each checked already) to the object in one
+# transaction, logging each that changes and raising the object's version once
+# for the change (version_take); subscribers are told before it commits
+# (events_commit), in one values/update with the owner's time and the version.
+# written holds the values that changed, and version is None when none did.
+def values_write(project_id, object_id, values, user_id):
+	now = mochi.time.now()
+	events = []
+	written = {}
+	version = None
+	handle = mochi.db.transaction()
+	for field, value in values.items():
+		old = handle.row("select value from \"values\" where object=? and field=?", object_id, field)
+		old_value = old["value"] if old else ""
+		if value == old_value:
+			continue
+		value_merge(object_id, field, value, handle)
+		log_activity(object_id, user_id, "updated", field, old_value, value, handle, events)
+		written[field] = value
+	if written:
+		object_set(object_id, {"updated": now}, handle)
+		version = version_take({}, object_id, handle)
+		events.append({"event": "values/update", "data": {
+			"project": project_id, "id": object_id, "values": written,
+			"user": user_id, "updated": now, "version": version,
+		}})
+	events_commit(project_id, events, handle)
+	return written, version, now
+
+# values_watch(object_id, written, types, now): have each user a value set
+# assigns, in a user field ({field: fieldtype} in types), watch the object.
+def values_watch(object_id, written, types, now):
+	for field, value in written.items():
+		if types.get(field) == "user" and value:
+			row_merge("watchers", ["object", "user"], {"object": object_id, "user": value, "created": now})
+
+# values_answer(project_id, object_id, answer, sent): write to this copy what
+# the owner's answer to a forwarded value set says it wrote, past the copy's
+# version for the object (answer_claim) with the owner's time. An owner that
+# predates naming them is taken to have written the values sent.
+def values_answer(project_id, object_id, answer, sent):
+	answer = answer if type(answer) == "dict" else {}
+	written = answer.get("values")
+	if type(written) != "dict":
+		# Each value meets the rule the owner applied (validate_field_value)
+		# against this copy's design, and the replica's own (value_write).
+		row = mochi.db.row("select class from objects where id=? and project=?", object_id, project_id)
+		for field, value in sent.items():
+			if row and validate_field_value(project_id, row["class"], field, value) == None:
+				value_write(project_id, object_id, field, value)
 		return
-
-	field_id = a.input("field")
-	if not field_id:
-		a.error.label(400, "errors.field_id_required")
+	version = owner_version(answer.get("version"))
+	if version == None:
 		return
-
-	row = mochi.db.row("select id, class from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	# Verify field exists for this class
-	field_row = mochi.db.row("select id, fieldtype from fields where project=? and class=? and id=?", project_id, row["class"], field_id)
-	if not field_row:
-		a.error.label(400, "errors.invalid_field_for_this_class")
-		return
-
-	new_value = a.input("value") or ""
-	if len(new_value) > 50000:
-		a.error.label(400, "errors.value_too_long")
-		return
-
-	invalid = validate_field_value(project_id, row["class"], field_id, new_value)
-	if invalid:
-		a.error.label(400, invalid["key"], **(invalid.get("args") or {}))
-		return
-
-	# Get old value
-	old_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field_id)
-	old_value = old_row["value"] if old_row else ""
-
-	if str(new_value) != old_value:
-		value_merge(object_id, field_id, str(new_value))
-		now = mochi.time.now()
-		object_set(object_id, {"updated": now})
-		log_activity(object_id, a.user.identity.id, "updated", field_id, old_value, str(new_value))
-		broadcast_event(project_id, "values/update", {
-			"project": project_id, "id": object_id,
-			"values": {field_id: str(new_value)}, "user": a.user.identity.id
-		})
-		# Auto-watch assigned user
-		if field_row["fieldtype"] == "user" and str(new_value):
-			row_merge("watchers", ["object", "user"], {"object": object_id, "user": str(new_value), "created": now})
-
-	return {"data": {"success": True}}
+	handle = mochi.db.transaction()
+	if answer_claim(project_id, object_id, version, True, handle):
+		answer_values(project_id, object_id, written, handle)
+		updated = owner_time(answer.get("updated"))
+		if updated:
+			object_set(object_id, {"updated": updated}, handle)
+	handle.commit()
 
 # ============================================================================
 # Link Actions
@@ -3706,21 +5060,23 @@ def action_link_list(a):
 		a.error.label(404, "errors.object_not_found")
 		return
 
-	# Get outgoing links
+	# Each linked object's title is the value of its class's own title field,
+	# which a design may name as any field, or none.
 	outgoing = mochi.db.rows("""
 		select l.target, l.linktype, l.created, o.number, o.class, v.value as title
 		from links l
 		join objects o on o.id = l.target
-		left join "values" v on v.object = l.target and v.field = 'title'
+		left join classes c on c.project = o.project and c.id = o.class
+		left join "values" v on v.object = l.target and v.field = c.title
 		where l.source=?
 	""", object_id) or []
 
-	# Get incoming links
 	incoming = mochi.db.rows("""
 		select l.source, l.linktype, l.created, o.number, o.class, v.value as title
 		from links l
 		join objects o on o.id = l.source
-		left join "values" v on v.object = l.source and v.field = 'title'
+		left join classes c on c.project = o.project and c.id = o.class
+		left join "values" v on v.object = l.source and v.field = c.title
 		where l.target=?
 	""", object_id) or []
 
@@ -3738,65 +5094,15 @@ def action_link_create(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "object": a.input("object"), "target": a.input("target"), "linktype": a.input("linktype")}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "link/create", {
-			"project": project_id, "object": a.input("object"),
-			"target": a.input("target"), "linktype": a.input("linktype"),
-		})
+		return forward_to_owner(a, project_id, "link/create", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	object_id = a.input("object")
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
-		return
-
-	target_id = a.input("target")
-	if not target_id:
-		a.error.label(400, "errors.target_object_is_required")
-		return
-
-	linktype = a.input("linktype")
-	if not linktype:
-		a.error.label(400, "errors.link_type_is_required")
-		return
-
-	if linktype not in ["blocks", "relates", "duplicates"]:
-		a.error.label(400, "errors.invalid_link_type")
-		return
-
-	# Verify both objects exist in same project
-	source_row = mochi.db.row("select id from objects where id=? and project=?", object_id, project_id)
-	target_row = mochi.db.row("select id from objects where id=? and project=?", target_id, project_id)
-
-	if not source_row or not target_row:
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	if object_id == target_id:
-		a.error.label(400, "errors.cannot_link_object_to_itself")
-		return
-
-	# Check if link already exists
-	existing = mochi.db.exists("select 1 from links where source=? and target=? and linktype=?", object_id, target_id, linktype)
-	if existing:
-		a.error.label(400, "errors.link_already_exists")
-		return
-
-	now = mochi.time.now()
-	row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": object_id, "target": target_id, "linktype": linktype, "created": now})
-
-	log_activity(object_id, a.user.identity.id, "linked", linktype, "", target_id)
-
-	broadcast_event(project_id, "link/create", {
-		"project": project_id, "source": object_id,
-		"target": target_id, "linktype": linktype, "created": now,
-		"user": a.user.identity.id
-	})
-
-	return {"data": {"success": True}}
+	return respond(a, do_link_create(project_id, project, params, a.user.identity.id))
 
 def action_link_delete(a):
 
@@ -3810,35 +5116,15 @@ def action_link_delete(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "object": a.input("object"), "target": a.input("target"), "linktype": a.input("linktype")}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "link/delete", {
-			"project": project_id, "object": a.input("object"),
-			"target": a.input("target"), "linktype": a.input("linktype"),
-		})
+		return forward_to_owner(a, project_id, "link/delete", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	object_id = a.input("object")
-	target_id = a.input("target")
-	linktype = a.input("linktype")
-
-	if not object_id or not target_id or not linktype:
-		a.error.label(400, "errors.object_target_and_linktype_are_required")
-		return
-
-	if linktype not in ["blocks", "relates", "duplicates"]:
-		a.error.label(400, "errors.invalid_link_type")
-		return
-
-	row_remove("links", "project=? and source=? and target=? and linktype=?", [project_id, object_id, target_id, linktype])
-	broadcast_event(project_id, "link/delete", {
-		"project": project_id, "source": object_id,
-		"target": target_id, "linktype": linktype, "user": a.user.identity.id
-	})
-
-	return {"data": {"success": True}}
+	return respond(a, do_link_delete(project_id, project, params, a.user.identity.id))
 
 # Build a recursive comment tree for an object
 def object_comments(project_id, object_id, parent_id, depth):
@@ -3868,19 +5154,18 @@ def comment_tree(children, parent_id, depth):
 		out.append(row)
 	return out
 
-# Recursively delete a comment and all its children and attachments
+# Delete a comment and every reply under it, with their attachments, children
+# before their parents, each once (tree_collect).
 def delete_comment_tree(comment_id, project_id):
 	# Only ever touch a comment whose object is in this project - guards every
 	# caller (event_comment_delete, do_comment_delete) against a cross-project
 	# comment id or a cross-project parent pointer dragging in foreign comments.
 	if not mochi.db.exists("select 1 from comments c join objects o on c.object=o.id where c.id=? and o.project=?", comment_id, project_id):
 		return
-	children = mochi.db.rows("select id from comments where parent=?", comment_id) or []
-	for child in children:
-		delete_comment_tree(child["id"], project_id)
-	for att in (attachment_list(comment_id, project_id, "comment") or []):
-		attachment_delete(att["id"])
-	comment_remove(comment_id)
+	for current in reversed(tree_collect(comment_id, "select c.id as id from comments c join objects o on c.object=o.id where c.parent=? and o.project=?", project_id, "select count(*) as count from comments c join objects o on c.object=o.id where o.project=?", project_id)):
+		for att in (attachment_list(current, project_id, "comment") or []):
+			attachment_delete(att["id"])  # attachment-ok: a comment tree bound to the project above, deleted by a gated caller
+		comment_remove(current)
 
 # Delete all comments and their attachments for an object
 def delete_object_comments(object_id, project_id, preserve=False):
@@ -3896,7 +5181,7 @@ def delete_project_comment_attachments(project_id):
 	) or []
 	for c in comments:
 		for att in (attachment_list(c["id"], project_id, "comment") or []):
-			attachment_delete(att["id"])
+			attachment_delete(att["id"])  # attachment-ok: purge_project's, for a project being purged
 
 # ============================================================================
 # Person asset proxy (avatar, banner, favicon, style, information)
@@ -4021,101 +5306,70 @@ def action_comment_create(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
-	object_id = a.input("object")
-	content = a.input("content")
-	parent = a.input("parent") or ""
-
-	if not content or not content.strip():
-		a.error.label(400, "errors.content_is_required")
-		return
-	if len(content) > 50000:
-		a.error.label(400, "errors.content_too_long")
-		return
-
+	# The files arrive with the request, so they are saved where the comment is
+	# made, against the id it is given.
+	attach = lambda comment_id: attachment_save(a, comment_id, kind="comment") or []  # attachment-ok: called onto the comment do_comment_create (after check_project_access) or comment_submit creates
+	params = {"object": a.input("object"), "parent": a.input("parent") or "", "content": a.input("content"), "mentions": mentions_input(a.input("mentions"))}
 	if project["owner"] != 1:
-		if not object_id:
-			a.error.label(400, "errors.object_id_required")
-			return
-		if not mochi.db.row("select id from objects where id=? and project=?", object_id, project_id):
-			a.error.label(404, "errors.object_not_found")
-			return
-		comment_id = mochi.uid()
-		now = mochi.time.now()
-		# Save locally for optimistic UI
-		comment_merge({"id": comment_id, "object": object_id, "parent": parent, "author": a.user.identity.id, "name": a.user.identity.name, "content": content.strip(), "created": now, "edited": 0})
-		# Save attachments locally
-		attachments = attachment_save(a, comment_id, kind="comment")
-		# Fire-and-forget to project owner with attachment metadata
-		submit_data = {"id": comment_id, "object": object_id, "parent": parent,
-			 "content": content.strip(), "name": a.user.identity.name, "created": now}
-		if attachments:
-			submit_data["attachments"] = [{"id": att["id"], "name": att["name"], "size": att["size"], "content_type": att.get("type", ""), "rank": att.get("rank", 0), "created": att.get("created", now)} for att in attachments]
-		mochi.message.send(
-			{"from": a.user.identity.id, "to": project_id, "service": "projects", "event": "comment/submit"},
-			submit_data
-		)
-		# Auto-watch commenter locally so subscriber gets notifications
-		row_merge("watchers", ["object", "user"], {"object": object_id, "user": a.user.identity.id, "created": now})
-		return {"data": {
-			"id": comment_id, "parent": parent,
-			"author": a.user.identity.id, "name": a.user.identity.name,
-			"content": content.strip(), "created": now, "edited": 0,
-			"children": [], "attachments": attachment_list(comment_id, project_id, "comment") or [],
-		}}
+		return respond(a, comment_submit(a.user, project_id, params, attach))
 
 	if not check_project_access(a.user.identity.id, project_id, "comment"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
-		return
+	return respond(a, do_comment_create(project_id, project, params, a.user.identity.id, a.user.identity.name, attach))
 
-	row = mochi.db.row("select id from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	if not content or not content.strip():
-		a.error.label(400, "errors.content_is_required")
-		return
-
-	if parent:
-		if not mochi.db.row("select id from comments where id=? and object=?", parent, object_id):
-			a.error.label(404, "errors.parent_comment_not_found")
-			return
-
+# comment_submit(user, project_id, params, attach=None) -> the comment, or
+# {"error", "code"}: a comment by user on an object of a project another server
+# owns, saved here at once for the page and sent to the owner (comment/submit),
+# which takes it in and fans it out (event_comment_submit). attach(comment_id),
+# where given, saves the files that came with it and answers them. The comment
+# action and the service event another app sends both run it.
+def comment_submit(user, project_id, params, attach=None):
+	object_id = params.get("object")
+	parent = params.get("parent") or ""
+	content = params.get("content")
+	if type(content) != "string" or not content.strip():
+		return {"error": "errors.content_is_required", "code": 400}
+	if check_length(content, 50000):
+		return {"error": "errors.content_too_long", "code": 400}
+	if type(object_id) != "string" or not object_id:
+		return {"error": "errors.object_id_required", "code": 400}
+	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
+		return {"error": "errors.object_not_found", "code": 404}
+	if type(parent) != "string" or (parent and not mochi.db.exists("select 1 from comments where id=? and object=?", parent, object_id)):
+		return {"error": "errors.parent_comment_not_found", "code": 404}
 	comment_id = mochi.uid()
 	now = mochi.time.now()
-
-	comment_merge({"id": comment_id, "object": object_id, "parent": parent, "author": a.user.identity.id, "name": a.user.identity.name, "content": content.strip(), "created": now, "edited": 0})
-
-	attachments = attachment_save(a, comment_id, kind="comment") or []
-
-	object_set(object_id, {"updated": now})
-	log_activity(object_id, a.user.identity.id, "commented")
-
-	# Auto-watch on comment
-	row_merge("watchers", ["object", "user"], {"object": object_id, "user": a.user.identity.id, "created": now})
-
-	# Broadcast with attachment metadata
-	comment_event = {
-		"project": project_id, "object": object_id,
-		"id": comment_id, "parent": parent,
-		"author": a.user.identity.id, "name": a.user.identity.name,
-		"content": content.strip(), "created": now, "user": a.user.identity.id
-	}
+	user_id = user.identity.id
+	comment_merge({"id": comment_id, "object": object_id, "parent": parent, "author": user_id, "name": user.identity.name, "content": content.strip(), "created": now, "edited": 0})
+	attachments = attach(comment_id) if attach else []
+	# Fire-and-forget to project owner with attachment metadata
+	submit_data = {"id": comment_id, "object": object_id, "parent": parent,
+		"content": content.strip(), "name": user.identity.name, "created": now}
+	# The people the comment mentions, by id, where the client named them.
+	mentions = mentions_input(params.get("mentions"))
+	if mentions != None:
+		submit_data["mentions"] = mentions
 	if attachments:
-		comment_event["attachments"] = [{"id": att["id"], "name": att["name"], "size": att["size"], "content_type": att.get("type", ""), "rank": att.get("rank", 0), "created": att.get("created", now)} for att in attachments]
-	broadcast_event(project_id, "comment/create", comment_event)
-	notify_mentions(object_id, project_id, content, a.user.identity.id, a.user.identity.name)
-
-	return {"data": {
+		submit_data["attachments"] = attachments_meta(attachments, now)
+	mochi.message.send(
+		{"from": user_id, "to": project_id, "service": "projects", "event": "comment/submit"},
+		submit_data
+	)
+	# Auto-watch commenter locally so subscriber gets notifications
+	row_merge("watchers", ["object", "user"], {"object": object_id, "user": user_id, "created": now})
+	return {
 		"id": comment_id, "parent": parent,
-		"author": a.user.identity.id, "name": a.user.identity.name,
+		"author": user_id, "name": user.identity.name,
 		"content": content.strip(), "created": now, "edited": 0,
-		"children": [], "attachments": attachments,
-	}}
+		"children": [], "attachments": attachment_list(comment_id, project_id, "comment") or [],
+	}
+
+# attachments_meta(attachments, now) -> the metadata of saved attachments as a
+# comment's or an object's event carries it.
+def attachments_meta(attachments, now):
+	return [{"id": att["id"], "name": att["name"], "size": att["size"], "content_type": att.get("type", ""), "rank": att.get("rank", 0), "created": att.get("created", now)} for att in attachments]
 
 def action_comment_update(a):
 
@@ -4129,58 +5383,24 @@ def action_comment_update(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
-	object_id = a.input("object")
-	comment_id = a.input("comment")
-	content = a.input("content")
-
-	if content and len(content) > 50000:
+	params = {"project": project_id, "object": a.input("object"), "comment": a.input("comment"), "content": a.input("content")}
+	# An edit names nobody new (notify_mentions tells only a comment's first
+	# text), so the list its client sends is checked and carried, not used.
+	mentions = mentions_input(a.input("mentions"))
+	if mentions != None:
+		params["mentions"] = mentions
+	if params["content"] and check_length(params["content"], 50000):
 		a.error.label(400, "errors.content_too_long")
 		return
 
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "comment/update", {
-			"project": project_id, "object": object_id,
-			"comment": comment_id, "content": content,
-		})
+		return forward_to_owner(a, project_id, "comment/update", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "comment"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	if not object_id or not comment_id:
-		a.error.label(400, "errors.object_and_comment_id_required")
-		return
-
-	# The object must belong to the project access was checked against; binding the
-	# comment to the object alone would let the pair name another project.
-	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	comment = mochi.db.row("select * from comments where id=? and object=?", comment_id, object_id)
-	if not comment:
-		a.error.label(404, "errors.comment_not_found")
-		return
-
-	# Only author can edit
-	if comment["author"] != a.user.identity.id:
-		a.error.label(403, "errors.cannot_edit_others_comment")
-		return
-
-	if not content or not content.strip():
-		a.error.label(400, "errors.content_is_required")
-		return
-
-	now = mochi.time.now()
-	comment_set(comment_id, {"content": content.strip(), "edited": now})
-
-	broadcast_event(project_id, "comment/update", {
-		"project": project_id, "object": object_id,
-		"id": comment_id, "content": content.strip(), "edited": now,
-		"user": a.user.identity.id
-	})
-
-	return {"data": {"success": True}}
+	return respond(a, do_comment_update(project_id, project, params, a.user.identity.id))
 
 def action_comment_delete(a):
 
@@ -4205,9 +5425,10 @@ def action_comment_delete(a):
 		if result and result.get("error") == "errors.comment_not_found":
 			# The owner has no such comment. A local copy by this user is a phantom - an
 			# optimistic write that never reached the owner - so delete it locally
-			# (#466).
+			# (#466): one on an object of this project, not of another of this
+			# user's.
 			comment = mochi.db.row("select * from comments where id=? and object=?", comment_id, object_id)
-			if comment and comment["author"] == a.user.identity.id:
+			if comment and comment["author"] == a.user.identity.id and object_bound(project_id, object_id):
 				delete_comment_tree(comment_id, project_id)
 				return {"data": {"success": True}}
 			a.error.label(404, "errors.comment_not_found")
@@ -4218,33 +5439,7 @@ def action_comment_delete(a):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	if not object_id or not comment_id:
-		a.error.label(400, "errors.object_and_comment_id_required")
-		return
-
-	# Same binding as above: the object must be in the routed project.
-	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	comment = mochi.db.row("select * from comments where id=? and object=?", comment_id, object_id)
-	if not comment:
-		a.error.label(404, "errors.comment_not_found")
-		return
-
-	# Only author can delete
-	if comment["author"] != a.user.identity.id:
-		a.error.label(403, "errors.cannot_delete_another_user_s_comment")
-		return
-
-	delete_comment_tree(comment_id, project_id)
-
-	broadcast_event(project_id, "comment/delete", {
-		"project": project_id, "object": object_id, "id": comment_id,
-		"user": a.user.identity.id
-	})
-
-	return {"data": {"success": True}}
+	return respond(a, do_comment_delete(project_id, project, {"object": object_id, "comment": comment_id}, a.user.identity.id))
 
 # ============================================================================
 # Attachment Actions
@@ -4312,9 +5507,8 @@ def event_attachment_fetch(e):
 		member=in_project)
 
 # Attachment pushed by a subscriber: the bytes arrive with the metadata, are
-# stored as our own, and the metadata fans out. Replaces attachment/submit's
-# metadata-only flow, which left the owner holding references it could not
-# reliably serve (#484); that handler stays for subscribers not yet upgraded.
+# stored as our own, and the metadata fans out. A metadata-only submission
+# left the owner holding references it could not reliably serve.
 def event_attachment_push(e):
 	project_id = e.header("to")
 	mochi.log.debug("attachment/push: to=%s from=%s object=%s id=%s", project_id, e.header("from"), e.content("object"), e.content("id"))
@@ -4333,15 +5527,18 @@ def event_attachment_push(e):
 	if not mochi.db.row("select id from objects where id=? and project=?", object_id, project_id):
 		e.write({"status": "404"})
 		return
-	attachment = attachment_push_receive(e, object_id, creator=sender)
-	if not attachment:
+	# Only what this stream recorded: a file held for its set's commit, or a
+	# repeat of one already here, is not announced.
+	attachments = attachment_push_receive(e, object_id, creator=sender)
+	if not attachments:
 		return
 	now = mochi.time.now()
 	object_set(object_id, {"updated": now})
-	log_activity(object_id, sender, "attached", "", "", attachment["name"])
+	for attachment in attachments:
+		log_activity(object_id, sender, "attached", "", "", attachment["name"])
 	broadcast_event(project_id, "attachment/add", {
 		"project": project_id, "object": object_id,
-		"attachments": [{"id": attachment["id"], "name": attachment["name"], "size": attachment["size"], "content_type": attachment.get("type", ""), "rank": attachment.get("rank", 0), "created": attachment.get("created", now)}]
+		"attachments": [{"id": attachment["id"], "name": attachment["name"], "size": attachment["size"], "content_type": attachment.get("type", ""), "rank": attachment.get("rank", 0), "created": attachment.get("created", now)} for attachment in attachments]
 	}, exclude=sender)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
@@ -4390,7 +5587,7 @@ def action_attachment_create(a):
 			a.error.label(404, "errors.object_not_found")
 			return
 		# Save locally
-		attachments = attachment_save(a, object_id) or []
+		attachments = attachment_save(a, object_id) or []  # attachment-ok: the caller's own replica; the owner gates the push below on write access and the save is unwound if it refuses
 		if not attachments:
 			a.error.label(400, "errors.file_is_required")
 			return
@@ -4460,11 +5657,7 @@ def action_attachment_copy(a):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	result = do_attachment_copy(project_id, project, params, a.user.identity.id)
-	if result.get("error"):
-		a.error.label(result["code"], result["error"])
-		return
-	return {"data": result}
+	return respond(a, do_attachment_copy(project_id, project, params, a.user.identity.id))
 
 def action_attachment_delete(a):
 
@@ -4478,43 +5671,15 @@ def action_attachment_delete(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "object": a.input("object"), "attachment": a.input("attachment")}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "attachment/delete", {
-			"project": project_id, "object": a.input("object"),
-			"attachment": a.input("attachment"),
-		})
+		return forward_to_owner(a, project_id, "attachment/delete", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	object_id = a.input("object")
-	attachment_id = a.input("attachment")
-	if not attachment_id:
-		a.error.label(400, "errors.attachment_id_required")
-		return
-
-	if object_id:
-		if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
-			a.error.label(404, "errors.object_not_found")
-			return
-
-	if not attachment_exists(attachment_id):
-		a.error.label(404, "errors.attachment_not_found")
-		return
-
-	if not attachment_in_project(attachment_id, project_id):
-		a.error.label(404, "errors.attachment_not_found")
-		return
-
-	attachment_delete(attachment_id)
-
-	# Broadcast delete to subscribers
-	broadcast_event(project_id, "attachment/remove", {
-		"project": project_id, "attachment": attachment_id
-	})
-
-	return {"data": {"success": True}}
+	return respond(a, do_attachment_delete(project_id, project, params, a.user.identity.id))
 
 # ============================================================================
 # Activity Actions
@@ -4565,7 +5730,7 @@ def action_activity_list(a):
 	for row in rows:
 		user = row["user"]
 		if user not in lookup["names"]:
-			lookup["names"][user] = person_name(user)
+			lookup["names"][user] = person_name(user, project_id)
 		activities.append({
 			"id": row["id"],
 			"user": user,
@@ -4614,7 +5779,7 @@ def activity_display(entry, lookup):
 				name = lookup["options"].get(field, {}).get(value, "")
 			elif definition["fieldtype"] == "user":
 				if value not in lookup["names"]:
-					lookup["names"][value] = person_name(value)
+					lookup["names"][value] = person_name(value, lookup["project"]["id"])
 				name = lookup["names"][value]
 			elif definition["fieldtype"] == "object":
 				name = activity_title(value, lookup)
@@ -4714,32 +5879,6 @@ def action_watcher_remove(a):
 # View Actions
 # ============================================================================
 
-def action_view_list(a):
-
-	project_id, project = require_project(a)
-	if not project_id:
-		return
-
-	views = mochi.db.rows(
-		"select id, name, viewtype, filter, columns, rows, sort, direction, rank, border from views where project=? order by rank, name",
-		project_id
-	) or []
-
-	# Batch-fetch view classes and fields
-	all_view_classes = mochi.db.rows("select vc.view as view, vc.class as class from view_classes vc join classes c on c.project=vc.project and c.id=vc.class where vc.project=? order by c.rank", project_id) or []
-	vc_map = {}
-	for vc in all_view_classes:
-		vc_map.setdefault(vc["view"], []).append(vc["class"])
-	all_view_fields = mochi.db.rows("select view, field from view_fields where project=? order by rank", project_id) or []
-	vf_map = {}
-	for vf in all_view_fields:
-		vf_map.setdefault(vf["view"], []).append(vf["field"])
-	for v in views:
-		v["classes"] = vc_map.get(v["id"], [])
-		v["fields"] = ",".join(vf_map.get(v["id"], []))
-
-	return {"data": {"views": views}}
-
 def action_view_create(a):
 
 	project_id = resolve_project(a)
@@ -4752,93 +5891,17 @@ def action_view_create(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "name": a.input("name")}
+	for key in VIEW_ATTRIBUTES:
+		params[key] = a.input(key) or ""
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "view/create", {
-			"project": project_id, "name": a.input("name"),
-			"viewtype": a.input("viewtype") or "board",
-			"filter": a.input("filter") or "",
-			"columns": a.input("columns") or "",
-			"rows": a.input("rows") or "",
-			"fields": a.input("fields") or "title,priority,owner,due",
-			"sort": a.input("sort") or "",
-			"direction": a.input("direction") or "asc",
-			"classes": a.input("classes") or "",
-			"border": a.input("border") or "",
-		})
+		return forward_to_owner(a, project_id, "view/create", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	name = a.input("name")
-	if not name or not name.strip():
-		a.error.label(400, "errors.name_is_required")
-		return
-	if len(name) > 100:
-		a.error.label(400, "errors.name_too_long")
-		return
-
-	# Cap the view-config strings, matching do_view_create's P2P path so the
-	# owner-side entry point can't store unbounded values either.
-	for vf in ["filter", "columns", "rows", "fields", "sort", "border"]:
-		if check_length(a.input(vf), 10000):
-			a.error.label(400, "errors.value_too_long")
-			return
-
-	viewtype = a.input("viewtype") or "board"
-	if viewtype not in ["board", "list"]:
-		a.error.label(400, "errors.invalid_view_type")
-		return
-
-	# Generate view ID from name
-	view_id = structural_id(name)
-
-	# Check if ID already exists
-	existing = mochi.db.exists("select 1 from views where project=? and id=?", project_id, view_id)
-	if existing:
-		a.error.label(400, "errors.view_name_taken")
-		return
-
-	filter_str = a.input("filter") or ""
-	columns = a.input("columns") or ""
-	if viewtype == "board" and not columns:
-		a.error.label(400, "errors.columns_field_is_required_for_board_views")
-		return
-	rows = a.input("rows") or ""
-	fields = a.input("fields") or "title,priority,owner,due"
-	sort = a.input("sort") or ""
-	direction = a.input("direction") or "asc"
-	border = a.input("border") or ""
-
-	# Assign next rank
-	next_rank = mochi.db.row("select coalesce(max(rank), -1) + 1 as r from views where project=?", project_id)
-	rank = next_rank["r"] if next_rank else 0
-
-	row_merge("views", ["project", "id"], {"project": project_id, "id": view_id, "name": name.strip(), "viewtype": viewtype, "filter": filter_str, "columns": columns, "rows": rows, "sort": sort, "direction": direction, "rank": rank, "border": border})
-
-	# Add fields to junction table
-	for i, field in enumerate(fields.split(",")):
-		if field.strip():
-			row_merge("view_fields", ["project", "view", "field"], {"project": project_id, "view": view_id, "field": field.strip(), "rank": i})
-
-	# Add classes to junction table
-	view_classes = a.input("classes") or ""
-	if view_classes:
-		for cls_id in [c.strip() for c in view_classes.split(",") if c.strip()]:
-			row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": view_id, "class": cls_id})
-
-	broadcast_event(project_id, "view/create", {
-		"project": project_id, "id": view_id, "name": name.strip(),
-		"viewtype": viewtype, "filter": filter_str, "columns": columns,
-		"rows": rows, "fields": fields, "sort": sort, "direction": direction,
-		"border": border
-	})
-
-	return {"data": {
-		"id": view_id,
-		"name": name.strip(),
-		"viewtype": viewtype
-	}}
+	return respond(a, do_view_create(project_id, project, params))
 
 def action_view_update(a):
 
@@ -4852,100 +5915,19 @@ def action_view_update(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "view": a.input("view")}
+	for k in ["name"] + VIEW_ATTRIBUTES:
+		if a.input(k) != None:
+			params[k] = a.input(k)
+
 	if project["owner"] != 1:
-		params = {"project": project_id, "view": a.input("view")}
-		for k in ["name", "viewtype", "filter", "columns", "rows", "fields", "sort", "direction", "classes", "border"]:
-			if a.input(k) != None:
-				params[k] = a.input(k)
 		return forward_to_owner(a, project_id, "view/update", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	view_id = a.input("view")
-	if not view_id:
-		a.error.label(400, "errors.view_id_required")
-		return
-
-	view = mochi.db.row("select * from views where project=? and id=?", project_id, view_id)
-	if not view:
-		a.error.label(404, "errors.view_not_found")
-		return
-
-	# Cap the view-config strings, matching do_view_update's P2P path so the
-	# owner-side entry point can't store unbounded values either.
-	for vf in ["filter", "columns", "rows", "fields", "sort", "border"]:
-		if check_length(a.input(vf), 10000):
-			a.error.label(400, "errors.value_too_long")
-			return
-
-	# Update fields if provided
-	name = a.input("name")
-	viewtype = a.input("viewtype")
-	filter_str = a.input("filter")
-	columns = a.input("columns")
-	rows = a.input("rows")
-	fields = a.input("fields")
-	sort = a.input("sort")
-	direction = a.input("direction")
-
-	if a.input("name") != None and name.strip() != "":
-		row_set("views", "project=? and id=?", [project_id, view_id], {"name": name.strip()})
-	if a.input("viewtype") != None and viewtype != "":
-		if viewtype not in ["board", "list"]:
-			a.error.label(400, "errors.invalid_view_type")
-			return
-		row_set("views", "project=? and id=?", [project_id, view_id], {"viewtype": viewtype})
-	if a.input("filter") != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"filter": filter_str})
-	if a.input("columns") != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"columns": columns})
-	if a.input("rows") != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"rows": rows})
-	if a.input("fields") != None:
-		# Delete existing fields and insert new ones
-		row_remove("view_fields", "project=? and view=?", [project_id, view_id])
-		for i, field in enumerate(fields.split(",")):
-			if field.strip():
-				row_merge("view_fields", ["project", "view", "field"], {"project": project_id, "view": view_id, "field": field.strip(), "rank": i})
-	if a.input("sort") != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"sort": sort})
-	if a.input("direction") != None and direction != "":
-		if direction not in ["asc", "desc"]:
-			a.error.label(400, "errors.invalid_direction")
-			return
-		row_set("views", "project=? and id=?", [project_id, view_id], {"direction": direction})
-	border = a.input("border")
-	if a.input("border") != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"border": border})
-	# Update view classes if provided (comma-separated list of class IDs, empty string = all classes)
-	view_classes_input = a.input("classes")
-	if a.input("classes") != None:
-		# Delete existing view classes
-		row_remove("view_classes", "project=? and view=?", [project_id, view_id])
-		# Insert new view classes
-		if view_classes_input:
-			cls_ids = [c.strip() for c in view_classes_input.split(",") if c.strip()]
-			for cls_id in cls_ids:
-				row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": view_id, "class": cls_id})
-
-	# Read back updated view for broadcast
-	updated = mochi.db.row("select * from views where project=? and id=?", project_id, view_id)
-	if updated:
-		# Get fields from junction table
-		view_fields = mochi.db.rows("select field from view_fields where project=? and view=? order by rank", project_id, view_id) or []
-		updated_fields = ",".join([vf["field"] for vf in view_fields])
-		broadcast_event(project_id, "view/update", {
-			"project": project_id, "id": view_id,
-			"name": updated["name"], "viewtype": updated["viewtype"],
-			"filter": updated["filter"], "columns": updated["columns"],
-			"rows": updated["rows"], "fields": updated_fields,
-			"sort": updated["sort"], "direction": updated["direction"],
-			"rank": updated["rank"], "border": updated["border"]
-		})
-
-	return {"data": {"success": True}}
+	return respond(a, do_view_update(project_id, project, params))
 
 def action_view_delete(a):
 
@@ -4968,23 +5950,7 @@ def action_view_delete(a):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	view_id = a.input("view")
-	if not view_id:
-		a.error.label(400, "errors.view_id_required")
-		return
-
-	# Don't allow deleting the last view
-	count = mochi.db.row("select count(*) as cnt from views where project=?", project_id)
-	if count and count["cnt"] <= 1:
-		a.error.label(400, "errors.cannot_delete_the_last_view")
-		return
-
-	row_remove("view_fields", "project=? and view=?", [project_id, view_id])
-	row_remove("view_classes", "project=? and view=?", [project_id, view_id])
-	row_remove("views", "project=? and id=?", [project_id, view_id])
-	broadcast_event(project_id, "view/delete", {"project": project_id, "id": view_id})
-
-	return {"data": {"success": True}}
+	return respond(a, do_view_delete(project_id, project, {"view": a.input("view")}))
 
 def action_view_reorder(a):
 
@@ -4998,40 +5964,19 @@ def action_view_reorder(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "order": a.input("order") or ""}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "view/reorder", {
-			"project": project_id, "order": a.input("order") or "",
-		})
+		return forward_to_owner(a, project_id, "view/reorder", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	# Get order (comma-separated view IDs)
-	order_str = a.input("order") or ""
-	order = [v.strip() for v in order_str.split(",") if v.strip()]
-
-	# Update rank for each view
-	for i, view_id in enumerate(order):
-		row_set("views", "project=? and id=?", [project_id, view_id], {"rank": i})
-
-	broadcast_event(project_id, "view/reorder", {"project": project_id, "order": order})
-
-	return {"data": {"success": True}}
+	return respond(a, do_view_reorder(project_id, project, params))
 
 # ============================================================================
 # Type Actions
 # ============================================================================
-
-def action_class_list(a):
-
-	project_id, project = require_project(a)
-	if not project_id:
-		return
-
-	classes = mochi.db.rows("select id, name, rank, title from classes where project=? order by rank", project_id) or []
-
-	return {"data": {"classes": classes}}
 
 def action_class_create(a):
 
@@ -5055,42 +6000,7 @@ def action_class_create(a):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	name = a.input("name")
-	if not name or not name.strip():
-		a.error.label(400, "errors.name_is_required")
-		return
-	if len(name) > 100:
-		a.error.label(400, "errors.name_too_long")
-		return
-
-	# Generate class ID from name
-	class_id = structural_id(name)
-
-	# Check if ID already exists
-	existing = mochi.db.exists("select 1 from classes where project=? and id=?", project_id, class_id)
-	if existing:
-		a.error.label(400, "errors.class_name_taken")
-		return
-
-	# Get max rank
-	max_rank = mochi.db.row("select max(rank) as m from classes where project=?", project_id)
-	rank = (max_rank["m"] or 0) + 1 if max_rank else 0
-
-	requests = a.input("requests") or ""
-
-	row_merge("classes", ["project", "id"], {"project": project_id, "id": class_id, "name": name.strip(), "rank": rank, "requests": requests, "title": "title"})
-
-	# Add default title field
-	row_merge("fields", ["project", "class", "id"], {"project": project_id, "class": class_id, "id": "title", "name": mochi.app.label("field.title"), "fieldtype": "text", "flags": "required,sort", "rank": 0})
-
-	# Set hierarchy to allow root by default
-	row_merge("hierarchy", ["project", "class", "parent"], {"project": project_id, "class": class_id, "parent": ""})
-
-	broadcast_event(project_id, "class/create", {
-		"project": project_id, "id": class_id, "name": name.strip(), "rank": rank, "requests": requests, "title": "title"
-	})
-
-	return {"data": {"id": class_id, "name": name.strip(), "rank": rank}}
+	return respond(a, do_class_create(project_id, project, {"name": a.input("name"), "requests": a.input("requests") or ""}))
 
 def action_class_update(a):
 
@@ -5124,40 +6034,9 @@ def action_class_update(a):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	if not class_id:
-		a.error.label(400, "errors.type_id_required")
-		return
-
-	class_row = mochi.db.row("select * from classes where project=? and id=?", project_id, class_id)
-	if not class_row:
-		a.error.label(404, "errors.class_not_found")
-		return
-
-	name = a.input("name")
-	if name:
-		row_set("classes", "project=? and id=?", [project_id, class_id], {"name": name.strip()})
-	requests_input = a.input("requests")
-	if requests_input:
-		requests_value = "" if requests_input == "none" else requests_input
-		row_set("classes", "project=? and id=?", [project_id, class_id], {"requests": requests_value})
 	# a.input returns None for a field the client omitted and "" for the "None"
-	# option in the title picker, so the two have to be told apart: testing
-	# truthiness alone made clearing the title a silent no-op.
-	title_input = a.input("title")
-	if title_input != None and title_input != "":
-		if not mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, title_input):
-			a.error.label(400, "errors.field_not_found")
-			return
-	if title_input != None:
-		row_set("classes", "project=? and id=?", [project_id, class_id], {"title": title_input})
-	broadcast_event(project_id, "class/update", {
-		"project": project_id, "id": class_id, "name": name or class_row["name"],
-		"requests": ("" if requests_input == "none" else requests_input) if requests_input else class_row["requests"],
-		"title": title_input if title_input != None else class_row["title"]
-	})
-
-	return {"data": {"success": True}}
+	# option in the title picker, so the two are told apart: "" clears the title.
+	return respond(a, do_class_update(project_id, project, {"class": a.input("class"), "name": a.input("name"), "requests": a.input("requests"), "title": a.input("title")}))
 
 def action_class_delete(a):
 
@@ -5171,59 +6050,19 @@ def action_class_delete(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "class": a.input("class")}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "class/delete", {
-			"project": project_id, "class": a.input("class"),
-		})
+		return forward_to_owner(a, project_id, "class/delete", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	if not class_id:
-		a.error.label(400, "errors.class_id_required")
-		return
-
-	# Check if there are objects of this class
-	has_objects = mochi.db.exists("select 1 from objects where project=? and class=?", project_id, class_id)
-	if has_objects:
-		a.error.label(400, "errors.class_in_use")
-		return
-
-	# Delete in dependency order. view_classes has a foreign key to
-	# classes(project, id), so its rows MUST go before the class row or the
-	# delete fails with "FOREIGN KEY constraint failed". hierarchy rows where
-	# this class is a parent have no FK but would be left dangling, so clear them.
-	row_remove("options", "project=? and class=?", [project_id, class_id])
-	row_remove("fields", "project=? and class=?", [project_id, class_id])
-	row_remove("view_classes", "project=? and class=?", [project_id, class_id])
-	row_remove("hierarchy", "project=? and class=?", [project_id, class_id])
-	row_remove("hierarchy", "project=? and parent=?", [project_id, class_id])
-	row_remove("classes", "project=? and id=?", [project_id, class_id])
-	broadcast_event(project_id, "class/delete", {"project": project_id, "id": class_id})
-
-	return {"data": {"success": True}}
+	return respond(a, do_class_delete(project_id, project, params))
 
 # ============================================================================
 # Hierarchy Actions
 # ============================================================================
-
-def action_hierarchy_get(a):
-
-	project_id, project = require_project(a)
-	if not project_id:
-		return
-
-	class_id = a.input("class")
-	if not class_id:
-		a.error.label(400, "errors.type_id_required")
-		return
-
-	parents = mochi.db.rows("select parent from hierarchy where project=? and class=?", project_id, class_id) or []
-	parent_list = [p["parent"] for p in parents]
-
-	return {"data": {"parents": parent_list}}
 
 def action_hierarchy_set(a):
 
@@ -5237,54 +6076,21 @@ def action_hierarchy_set(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "class": a.input("class"), "parents": a.input("parents")}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "hierarchy/set", {
-			"project": project_id, "class": a.input("class"),
-			"parents": a.input("parents"),
-		})
+		return forward_to_owner(a, project_id, "hierarchy/set", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	if not class_id:
-		a.error.label(400, "errors.type_id_required")
-		return
+	return respond(a, do_hierarchy_set(project_id, project, params))
 
-	class_row = mochi.db.row("select id from classes where project=? and id=?", project_id, class_id)
-	if not class_row:
-		a.error.label(404, "errors.type_not_found")
-		return
-
-	# Get parents list (comma-separated)
-	# Empty string in list means "can be root" (no parent required)
-	# "_none_" means no parents allowed (empty list)
-	parents_str = a.input("parents")
-	if parents_str == None or parents_str == "_none_":
-		parents = []
-	elif parents_str == "":
-		# Empty string input means "can be root"
-		parents = [""]
-	else:
-		parents = [p.strip() for p in parents_str.split(",")]
-
-	# Delete existing hierarchy
-	row_remove("hierarchy", "project=? and class=?", [project_id, class_id])
-	# Insert new hierarchy entries
-	for parent in parents:
-		# Verify parent class exists (unless it's empty string for root)
-		if parent and parent != "":
-			parent_exists = mochi.db.exists("select 1 from classes where project=? and id=?", project_id, parent)
-			if not parent_exists:
-				continue  # Skip invalid parents
-		row_merge("hierarchy", ["project", "class", "parent"], {"project": project_id, "class": class_id, "parent": parent})
-
-	broadcast_event(project_id, "hierarchy/set", {
-		"project": project_id, "class": class_id, "parents": parents
-	})
-
-	return {"data": {"success": True}}
+# hierarchy_parents(project_id, class_id) -> the parents the project holds for a
+# class, read back after a hierarchy/set wrote them, so subscribers are sent
+# what was stored rather than what was asked for.
+def hierarchy_parents(project_id, class_id):
+	return [row["parent"] for row in mochi.db.rows("select parent from hierarchy where project=? and class=?", project_id, class_id) or []]
 
 # ============================================================================
 # Field Actions
@@ -5320,68 +6126,20 @@ def action_field_create(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {
+		"project": project_id, "class": a.input("class"),
+		"name": a.input("name"), "fieldtype": a.input("fieldtype") or "text",
+		"flags": a.input("flags") or "", "multi": a.input("multi") or "0",
+		"card": a.input("card") or "1", "rows": a.input("rows") or "1",
+	}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "field/create", {
-			"project": project_id, "class": a.input("class"),
-			"name": a.input("name"), "fieldtype": a.input("fieldtype") or "text",
-			"flags": a.input("flags") or "", "multi": a.input("multi") or "0",
-			"card": a.input("card") or "1", "rows": a.input("rows") or "1",
-		})
+		return forward_to_owner(a, project_id, "field/create", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	if not class_id:
-		a.error.label(400, "errors.type_id_required")
-		return
-
-	class_row = mochi.db.row("select id from classes where project=? and id=?", project_id, class_id)
-	if not class_row:
-		a.error.label(404, "errors.type_not_found")
-		return
-
-	name = a.input("name")
-	if not name or not name.strip():
-		a.error.label(400, "errors.name_is_required")
-		return
-	if len(name) > 100:
-		a.error.label(400, "errors.name_too_long")
-		return
-
-	fieldtype = a.input("fieldtype") or "text"
-	if fieldtype not in ["text", "number", "date", "enumerated", "user", "object", "checkbox", "checklist"]:
-		a.error.label(400, "errors.invalid_field_type")
-		return
-
-	# Generate field ID from name
-	field_id = structural_id(name)
-
-	# Check if ID already exists
-	existing = mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, field_id)
-	if existing:
-		a.error.label(400, "errors.a_field_with_this_name_already_exists")
-		return
-
-	# Get max rank
-	max_rank = mochi.db.row("select max(rank) as m from fields where project=? and class=?", project_id, class_id)
-	rank = (max_rank["m"] or 0) + 1 if max_rank else 0
-
-	flags = a.input("flags") or ""
-	multi = 1 if a.input("multi") == "1" or a.input("multi") == "true" else 0
-	card = 1 if a.input("card") != "0" and a.input("card") != "false" else 0
-	rows = safe_int(a.input("rows"), 1)
-
-	row_merge("fields", ["project", "class", "id"], {"project": project_id, "class": class_id, "id": field_id, "name": name.strip(), "fieldtype": fieldtype, "flags": flags, "multi": multi, "rank": rank, "card": card, "rows": rows})
-
-	broadcast_event(project_id, "field/create", {
-		"project": project_id, "class": class_id, "id": field_id,
-		"name": name.strip(), "fieldtype": fieldtype, "flags": flags,
-		"multi": multi, "rank": rank, "card": card, "rows": rows
-	})
-
-	return {"data": {"id": field_id, "name": name.strip(), "fieldtype": fieldtype, "rank": rank}}
+	return respond(a, do_field_create(project_id, project, params))
 
 def action_field_update(a):
 
@@ -5395,111 +6153,19 @@ def action_field_update(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "class": a.input("class"), "field": a.input("field")}
+	for k in FIELD_ATTRIBUTES:
+		if a.input(k) != None:
+			params[k] = a.input(k)
+
 	if project["owner"] != 1:
-		params = {"project": project_id, "class": a.input("class"), "field": a.input("field")}
-		for k in ["name", "flags", "multi", "card", "position", "rows", "id", "min", "max", "pattern", "minlength", "maxlength", "prefix", "suffix", "format"]:
-			if a.input(k) != None:
-				params[k] = a.input(k)
 		return forward_to_owner(a, project_id, "field/update", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	field_id = a.input("field")
-	if not class_id or not field_id:
-		a.error.label(400, "errors.type_and_field_id_required")
-		return
-
-	field_row = mochi.db.row("select * from fields where project=? and class=? and id=?", project_id, class_id, field_id)
-	if not field_row:
-		a.error.label(404, "errors.field_not_found")
-		return
-
-	# Update fields if provided
-	update_data = {"project": project_id, "class": class_id, "id": field_id}
-
-	if a.input("name") != None:
-		name = a.input("name").strip()
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"name": name})
-		update_data["name"] = name
-	if a.input("flags") != None:
-		flags = a.input("flags")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"flags": flags})
-		update_data["flags"] = flags
-	if a.input("multi") != None:
-		multi_val = 1 if a.input("multi") in ("1", "true") else 0
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"multi": multi_val})
-		update_data["multi"] = multi_val
-	if a.input("card") != None:
-		card_val = 1 if a.input("card") in ("1", "true") else 0
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"card": card_val})
-		update_data["card"] = card_val
-	if a.input("min") != None:
-		min_val = a.input("min")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"min": min_val})
-		update_data["min"] = min_val
-	if a.input("max") != None:
-		max_val = a.input("max")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"max": max_val})
-		update_data["max"] = max_val
-	if a.input("pattern") != None:
-		pattern = a.input("pattern")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"pattern": pattern})
-		update_data["pattern"] = pattern
-	if a.input("minlength") != None:
-		minlength = safe_int(a.input("minlength"))
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"minlength": minlength})
-		update_data["minlength"] = minlength
-	if a.input("maxlength") != None:
-		maxlength = safe_int(a.input("maxlength"))
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"maxlength": maxlength})
-		update_data["maxlength"] = maxlength
-	if a.input("prefix") != None:
-		prefix = a.input("prefix")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"prefix": prefix})
-		update_data["prefix"] = prefix
-	if a.input("suffix") != None:
-		suffix = a.input("suffix")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"suffix": suffix})
-		update_data["suffix"] = suffix
-	if a.input("format") != None:
-		format_str = a.input("format")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"format": format_str})
-		update_data["format"] = format_str
-	if a.input("position") != None:
-		position = a.input("position")
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"position": position})
-		update_data["position"] = position
-	if a.input("rows") != None:
-		rows_val = safe_int(a.input("rows"), 1)
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"rows": rows_val})
-		update_data["rows"] = rows_val
-
-	# Rename field ID if requested
-	if a.input("id") != None:
-		new_id = a.input("id").strip().lower()
-		if not new_id:
-			a.error.label(400, "errors.field_id_cannot_be_empty")
-			return
-		if new_id != field_id:
-			# Validate: lowercase alphanumeric + underscores only
-			for ch in new_id.elems():
-				if ch != "_" and not ch.isalnum():
-					a.error.label(400, "errors.invalid_field_id")
-					return
-			# Check for duplicates
-			if mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, new_id):
-				a.error.label(400, "errors.a_field_with_this_id_already_exists")
-				return
-			rename_field_id(project_id, class_id, field_id, new_id)
-			update_data["previous"] = field_id
-			update_data["id"] = new_id
-
-	broadcast_event(project_id, "field/update", update_data)
-
-	return {"data": {"success": True}}
+	return respond(a, do_field_update(project_id, project, params))
 
 def action_field_delete(a):
 
@@ -5523,19 +6189,7 @@ def action_field_delete(a):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	field_id = a.input("field")
-	if not class_id or not field_id:
-		a.error.label(400, "errors.type_and_field_id_required")
-		return
-
-	# Delete options for this field
-	row_remove("options", "project=? and class=? and field=?", [project_id, class_id, field_id])
-	# Delete field
-	row_remove("fields", "project=? and class=? and id=?", [project_id, class_id, field_id])
-	broadcast_event(project_id, "field/delete", {"project": project_id, "class": class_id, "id": field_id})
-
-	return {"data": {"success": True}}
+	return respond(a, do_field_delete(project_id, project, {"class": a.input("class"), "field": a.input("field")}))
 
 def action_field_reorder(a):
 
@@ -5549,55 +6203,19 @@ def action_field_reorder(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "class": a.input("class"), "order": a.input("order") or ""}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "field/reorder", {
-			"project": project_id, "class": a.input("class"),
-			"order": a.input("order") or "",
-		})
+		return forward_to_owner(a, project_id, "field/reorder", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	if not class_id:
-		a.error.label(400, "errors.type_id_required")
-		return
-
-	# Get order (comma-separated field IDs)
-	order_str = a.input("order") or ""
-	order = [f.strip() for f in order_str.split(",") if f.strip()]
-
-	# Update rank for each field
-	for i, field_id in enumerate(order):
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"rank": i})
-
-	broadcast_event(project_id, "field/reorder", {"project": project_id, "class": class_id, "order": order})
-
-	return {"data": {"success": True}}
+	return respond(a, do_field_reorder(project_id, project, params))
 
 # ============================================================================
 # Option Actions
 # ============================================================================
-
-def action_option_list(a):
-
-	project_id, project = require_project(a)
-	if not project_id:
-		return
-
-	class_id = a.input("class")
-	field_id = a.input("field")
-	if not class_id or not field_id:
-		a.error.label(400, "errors.type_and_field_id_required")
-		return
-
-	options = mochi.db.rows(
-		"select id, name, colour, icon, rank from options where project=? and class=? and field=? order by rank",
-		project_id, class_id, field_id
-	) or []
-
-	return {"data": {"options": options}}
 
 def action_option_create(a):
 
@@ -5611,71 +6229,20 @@ def action_option_create(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {
+		"project": project_id, "class": a.input("class"),
+		"field": a.input("field"), "name": a.input("name"),
+		"colour": a.input("colour") or "#94a3b8",
+		"icon": a.input("icon") or "",
+	}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "option/create", {
-			"project": project_id, "class": a.input("class"),
-			"field": a.input("field"), "name": a.input("name"),
-			"colour": a.input("colour") or "#94a3b8",
-			"icon": a.input("icon") or "",
-		})
+		return forward_to_owner(a, project_id, "option/create", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	field_id = a.input("field")
-	if not class_id or not field_id:
-		a.error.label(400, "errors.type_and_field_id_required")
-		return
-
-	# Verify field exists and is enumerated
-	field_row = mochi.db.row("select fieldtype from fields where project=? and class=? and id=?", project_id, class_id, field_id)
-	if not field_row:
-		a.error.label(404, "errors.field_not_found")
-		return
-	if field_row["fieldtype"] != "enumerated":
-		a.error.label(400, "errors.field_not_enumerated")
-		return
-
-	name = a.input("name")
-	if not name or not name.strip():
-		a.error.label(400, "errors.name_is_required")
-		return
-	if len(name) > 100:
-		a.error.label(400, "errors.name_too_long")
-		return
-
-	# Generate option ID from name
-	option_id = structural_id(name)
-
-	# Check if ID already exists
-	existing = mochi.db.exists("select 1 from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, option_id)
-	if existing:
-		a.error.label(400, "errors.an_option_with_this_name_already_exists")
-		return
-
-	# Get max rank
-	max_rank = mochi.db.row("select max(rank) as m from options where project=? and class=? and field=?", project_id, class_id, field_id)
-	rank = (max_rank["m"] or 0) + 1 if max_rank else 0
-
-	colour = a.input("colour") or "#94a3b8"
-	if len(colour) > 20:
-		a.error.label(400, "errors.colour_too_long")
-		return
-	icon = a.input("icon") or ""
-	if len(icon) > 100:
-		a.error.label(400, "errors.icon_too_long")
-		return
-
-	row_merge("options", ["project", "class", "field", "id"], {"project": project_id, "class": class_id, "field": field_id, "id": option_id, "name": name.strip(), "colour": colour, "icon": icon, "rank": rank})
-
-	broadcast_event(project_id, "option/create", {
-		"project": project_id, "class": class_id, "field": field_id,
-		"id": option_id, "name": name.strip(), "colour": colour, "icon": icon, "rank": rank
-	})
-
-	return {"data": {"id": option_id, "name": name.strip(), "colour": colour, "rank": rank}}
+	return respond(a, do_option_create(project_id, project, params))
 
 def action_option_update(a):
 
@@ -5701,50 +6268,7 @@ def action_option_update(a):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	field_id = a.input("field")
-	option_id = a.input("option")
-	if not class_id or not field_id or not option_id:
-		a.error.label(400, "errors.option_id_required")
-		return
-
-	option_row = mochi.db.row("select * from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, option_id)
-	if not option_row:
-		a.error.label(404, "errors.option_not_found")
-		return
-
-	name = a.input("name")
-	colour = a.input("colour")
-	icon = a.input("icon")
-
-	if a.input("name") != None:
-		if not name or not name.strip():
-			a.error.label(400, "errors.name_is_required")
-			return
-		if len(name) > 100:
-			a.error.label(400, "errors.name_too_long")
-			return
-		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"name": name.strip()})
-	if a.input("colour") != None:
-		if len(colour) > 20:
-			a.error.label(400, "errors.colour_too_long")
-			return
-		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"colour": colour})
-	if a.input("icon") != None:
-		if len(icon) > 100:
-			a.error.label(400, "errors.icon_too_long")
-			return
-		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"icon": icon})
-	update_data = {"project": project_id, "class": class_id, "field": field_id, "id": option_id}
-	if a.input("name") != None:
-		update_data["name"] = name.strip()
-	if a.input("colour") != None:
-		update_data["colour"] = colour
-	if a.input("icon") != None:
-		update_data["icon"] = icon
-	broadcast_event(project_id, "option/update", update_data)
-
-	return {"data": {"success": True}}
+	return respond(a, do_option_update(project_id, project, {"class": a.input("class"), "field": a.input("field"), "option": a.input("option"), "name": a.input("name"), "colour": a.input("colour"), "icon": a.input("icon")}))
 
 def action_option_delete(a):
 
@@ -5758,27 +6282,15 @@ def action_option_delete(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "class": a.input("class"), "field": a.input("field"), "option": a.input("option")}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "option/delete", {
-			"project": project_id, "class": a.input("class"),
-			"field": a.input("field"), "option": a.input("option"),
-		})
+		return forward_to_owner(a, project_id, "option/delete", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	field_id = a.input("field")
-	option_id = a.input("option")
-	if not class_id or not field_id or not option_id:
-		a.error.label(400, "errors.option_id_required")
-		return
-
-	row_remove("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id])
-	broadcast_event(project_id, "option/delete", {"project": project_id, "class": class_id, "field": field_id, "id": option_id})
-
-	return {"data": {"success": True}}
+	return respond(a, do_option_delete(project_id, project, params))
 
 def action_option_reorder(a):
 
@@ -5792,33 +6304,15 @@ def action_option_reorder(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "class": a.input("class"), "field": a.input("field"), "order": a.input("order") or ""}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "option/reorder", {
-			"project": project_id, "class": a.input("class"),
-			"field": a.input("field"), "order": a.input("order") or "",
-		})
+		return forward_to_owner(a, project_id, "option/reorder", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "design"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	class_id = a.input("class")
-	field_id = a.input("field")
-	if not class_id or not field_id:
-		a.error.label(400, "errors.type_and_field_id_required")
-		return
-
-	# Get order (comma-separated option IDs)
-	order_str = a.input("order") or ""
-	order = [o.strip() for o in order_str.split(",") if o.strip()]
-
-	# Update sort order for each option
-	for i, option_id in enumerate(order):
-		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"rank": i})
-
-	broadcast_event(project_id, "option/reorder", {"project": project_id, "class": class_id, "field": field_id, "order": order})
-
-	return {"data": {"success": True}}
+	return respond(a, do_option_reorder(project_id, project, params))
 
 # ============================================================================
 # Repositories Service Actions (for Pull Request integration)
@@ -5840,10 +6334,13 @@ def action_repositories_branches(a):
 		a.error.label(400, "errors.repository_id_required")
 		return
 
+	# The repositories service answers for a repository wherever it is hosted:
+	# from this server's store, or by asking the host as this user. None is no
+	# answer, which a member without access gets too.
+	# Core hands a Go slice over as a tuple, and the service answers the
+	# branches core lists as they are, so either is a list of branches.
 	result = mochi.service.call("repositories", "branches", {"repo": repo_id})
-	if result == None:
-		return {"data": {"branches": []}}
-	return {"data": {"branches": result or []}}
+	return {"data": {"branches": list(result) if type(result) in ("list", "tuple") else []}}
 
 def action_repositories_merge_check(a):
 	"""Check if branches can be merged via the repositories service."""
@@ -5856,7 +6353,7 @@ def action_repositories_merge_check(a):
 		a.error.label(400, "errors.repository_source_branch_and_target_branch_required")
 		return
 
-	result = mochi.service.call("repositories", "merge/check", {
+	result = repositories_call("merge/check", {
 		"repo": repo_id,
 		"source": source,
 		"target": target
@@ -5864,25 +6361,37 @@ def action_repositories_merge_check(a):
 
 	# A check that could not compare the branches is an error, not an answer
 	# that they cannot be merged.
-	if result == None:
+	if type(result) != "dict":
 		a.error.label(502, "errors.repositories_service_unavailable")
 		return
-	if type(result) == "dict" and result.get("error"):
-		repositories_refusal(a, result["error"])
-		return
-	# Core answers can_merge; the app contract says mergeable.
+	if result.get("error"):
+		return repositories_refusal(a, result)
+	# Core answers mergeable, and can_merge beside it for one release; a core
+	# before that answers can_merge alone. The client reads mergeable.
 	answer = dict(result)
-	answer["mergeable"] = answer.pop("can_merge", False)
+	answer["mergeable"] = answer.get("mergeable", answer.get("can_merge", False))
+	answer.pop("can_merge", None)
 	return {"data": answer}
 
-# repositories_refusal(a, reason): answer a reason the repositories service
-# gave for not comparing two branches, in the caller's language where this app
-# names it.
-def repositories_refusal(a, reason):
-	if reason == "no common ancestor":
+# repositories_call(function, parameters) -> what the repositories service's
+# function answers. Fault point "fail/repositories" names the functions
+# (comma-separated) that answer nothing, as when no app provides the service.
+def repositories_call(function, parameters):
+	if function in development_list("fail/repositories"):
+		return None
+	return mochi.service.call("repositories", function, parameters)
+
+# repositories_refusal(a, refusal): answer the action with why the repositories
+# service would not compare or merge two branches: a reason core gives ("no
+# common ancestor"), or a refusal {"error", "code"} the service or the
+# repository's host gave, under this app's own label for it where it has one,
+# its status mapped as any far end's is (remote_answer).
+def repositories_refusal(a, refusal):
+	if refusal.get("error") == "no common ancestor":
 		a.error.label(409, "errors.no_common_ancestor")
 		return
-	a.error.label(409, str(reason))
+	status, key, args = remote_answer(refusal, 409 if refusal.get("code") == None else 502)
+	a.error.label(status, key, **args)
 
 def action_repositories_diff(a):
 	"""Get diff between branches via the repositories service."""
@@ -5898,7 +6407,7 @@ def action_repositories_diff(a):
 	# From where head left base, as a merge would bring it: compared as they
 	# stand, a target branch that moved on showed its new work in the request,
 	# reversed, as deletions the request does not make.
-	result = mochi.service.call("repositories", "diff", {
+	result = repositories_call("diff", {
 		"repo": repo_id,
 		"base": base,
 		"head": head,
@@ -5909,8 +6418,7 @@ def action_repositories_diff(a):
 		a.error.label(502, "errors.repositories_service_unavailable")
 		return
 	if type(result) == "dict" and result.get("error"):
-		repositories_refusal(a, result["error"])
-		return
+		return repositories_refusal(a, result)
 	return {"data": result}
 
 def action_repositories_merge(a):
@@ -5949,66 +6457,48 @@ def action_repositories_merge(a):
 			return
 
 	# A merge is authorized by the repository's own ACL (repository/<id> write),
-	# not project access: core's git layer enforces it locally, the repositories
-	# merge event remotely.
-	if project["owner"] == 1:
-		# Repository reachable on this host: merge via the local repositories
-		# service. Core's git_can_write gates on this user's repository write.
-		result = mochi.service.call("repositories", "merge", {
-			"repo": repo_id,
-			"source": source,
-			"target": target,
-			"message": message,
-			"method": method,
-			"author": {"name": a.user.identity.name, "email": a.user.username},
-		})
-		if result == None:
-			a.error.label(500, "errors.repositories_service_unavailable")
-			return
-		answer = dict(result)
-		if request_id and answer.get("success") == True:
+	# not project access. The repositories service merges a repository this
+	# server holds under core's git_can_write for this user, and asks the host of
+	# any other to merge it as this user, whoever owns the project.
+	result = mochi.service.call("repositories", "merge", {
+		"repo": repo_id,
+		"source": source,
+		"target": target,
+		"message": message,
+		"method": method,
+		"author": {"name": a.user.identity.name, "email": a.user.username},
+	})
+	if type(result) != "dict":
+		a.error.label(502, "errors.repositories_service_unavailable")
+		return
+	if result.get("error"):
+		return repositories_refusal(a, result)
+	answer = dict(result)
+	if request_id and answer.get("success") == True:
+		if project["owner"] == 1:
 			request_merged(project_id, request_id)
 			answer["recorded"] = True
-		return {"data": answer}
-	else:
-		# Forward to the repository's host, authenticated as this user. Core
-		# resolves the repository entity's peer from the directory; the
-		# repositories merge event checks repository/<id> write against the
-		# verified sender.
-		result = remote_dict(mochi.remote.request(repo_id, "repositories", "merge", {
-			"source": source,
-			"target": target,
-			"message": message,
-			"method": method,
-			"author": {"name": a.user.identity.name, "email": a.user.username},
-		}))
-		if not result:
-			a.error.label(502, "errors.could_not_reach_project_owner")
-			return
-		if result.get("error"):
-			a.error.label(remote_status(result, 500), result["error"], **(result.get("args") or {}))
-			return
-		answer = dict(result)
-		if request_id and answer.get("success") == True:
+		elif merged_record(a.user, project_id, request_id):
 			# The owner records it and tells its subscribers, this host among
-			# them. A refusal leaves the merge done and "recorded" absent, so
-			# the client can set the status itself and show why that failed.
-			server_row = mochi.db.row("select server from projects where id=?", project_id)
-			server = server_row["server"] if server_row else ""
-			recorded = remote_dict(mochi.remote.request(project_id, "projects", "request", {
-				"action": "request/update",
-				"params": {"project": project_id, "request": request_id, "status": "merged"},
-				"name": a.user.identity.name,
-			}, mochi.remote.peer(server) if server else None))
-			if recorded and not recorded.get("error"):
-				answer["recorded"] = True
-		return {"data": answer}
+			# them. A refusal leaves the merge done and "recorded" absent.
+			answer["recorded"] = True
+	return {"data": answer}
+
+# merged_record(user, project_id, request_id) -> whether the owner of a project
+# this user is a member of recorded a request merged, as the merge that
+# completes it asks (request/merged). An owner from before that action knows
+# only request/update with the status, which a client may no longer send.
+def merged_record(user, project_id, request_id):
+	recorded = owner_request(user, project_id, "request/merged", {"project": project_id, "request": request_id})
+	if recorded.get("error") == "errors.unknown_action":
+		recorded = owner_request(user, project_id, "request/update", {"project": project_id, "request": request_id, "status": "merged"})
+	return not recorded.get("error")
 
 # request_merged(project_id, request_id): record a merge request this host owns
 # as merged and tell subscribers, as request/update does.
 def request_merged(project_id, request_id):
 	row_set("requests", "id=?", [request_id], {"status": "merged", "updated": mochi.time.now()})
-	req = mochi.db.row("select id, object, type, repository, source, target, status, title, description, draft, created, updated from requests where id=?", request_id)
+	req = mochi.db.row("select " + REQUEST_COLUMNS + " from requests where id=?", request_id)
 	broadcast_event(project_id, "request/update", {"project": project_id, "request": req})
 
 # Search for projects in the directory
@@ -6143,16 +6633,12 @@ def action_groups(a):
 	return {"data": {"groups": groups}}
 
 # ============================================================================
-# Notification Actions
-# ============================================================================
-
-# ============================================================================
 # Remote Projects (Subscribe)
 # ============================================================================
 
-# Public endpoint: resolve a project fingerprint to basic info
-# Used by remote servers to resolve fingerprints during search
-# Probe a remote project by URL without subscribing
+# Probe a remote project by URL without subscribing: a mochi://<peer>/<project>
+# share link or a project's web address, answered with what its owner's
+# information event says of it, for the signed-in user who pasted it.
 def action_probe(a):
 
 	url = a.input("url")
@@ -6279,14 +6765,10 @@ def action_recommendations(a):
 
 	return {"data": {"projects": recommendations}}
 
-# Subscribe to a remote project
 # Produce a mochi://<server-peer>/<project> share link for a project the
 # caller owns. The link conveys location only - the subscriber still needs an
 # explicit view grant (event_subscribe checks check_project_access) (#209).
 def action_share(a): # projects_share
-	if not a.user:
-		a.error.label(401, "errors.not_logged_in")
-		return
 	project_id = a.input("project")
 	if not mochi.text.valid(project_id, "entity"):
 		a.error.label(400, "errors.invalid_data")
@@ -6298,68 +6780,71 @@ def action_share(a): # projects_share
 	return {"data": {"link": "mochi://" + peer + "/" + project_id, "peer": peer, "project": project_id}}
 
 def action_subscribe(a):
-	user_id = a.user.identity.id
-	started = mochi.time.now()
-
 	project_id = a.input("project")
-	server = a.input("server")
-	peer = a.input("peer")  # from a mochi://<peer>/<project> share link
-	pin = peer
-	if not mochi.text.valid(project_id, "entity"):
-		a.error.label(400, "errors.invalid_project_id")
+	# The caller's own project needs no subscription.
+	existing = mochi.db.row("select owner from projects where id=?", project_id) if mochi.text.valid(project_id, "entity") else None
+	if existing and existing["owner"] == 1:
+		a.error.label(400, "errors.you_own_this_project")
 		return
+	result = project_subscribe(a.user, project_id, a.input("server") or "", a.input("peer") or "")
+	if result.get("error"):
+		return respond(a, result)
+	return {"data": {"fingerprint": result["fingerprint"]}}
 
-	# Check if already subscribed
-	existing = mochi.db.row("select id, owner from projects where id=?", project_id)
-	if existing:
-		if existing["owner"] == 1:
-			a.error.label(400, "errors.you_own_this_project")
-			return
-		# Already subscribed, just return success
-		return {"data": {"fingerprint": mochi.entity.fingerprint(project_id)}}
+# owner_peer(server) -> the peer serving the owner's server, or None. Fault
+# point "fail/reach": the owner's server is out of reach.
+def owner_peer(server):
+	if development("fail/reach", False):
+		return None
+	return mochi.remote.peer(server)
 
-	# Get project info from remote or directory
+# project_subscribe(user, project_id, server="", peer="") -> {"fingerprint",
+# "subscribed"} or {"error", "code", "args"}: subscribe user to a project
+# another server owns, idempotently; subscribed says the project was already
+# held here. peer comes from a mochi://<peer>/<project> share link, server from
+# a probed address; with neither the directory places the project. The
+# subscribe action and the service event another app sends
+# (event_app_subscribe) both run it.
+def project_subscribe(user, project_id, server="", peer=""):
+	started = mochi.time.now()
+	if not mochi.text.valid(project_id, "entity"):
+		return {"error": "errors.invalid_project_id", "code": 400}
+	if mochi.db.exists("select 1 from projects where id=?", project_id):
+		return {"fingerprint": mochi.entity.fingerprint(project_id) or "", "subscribed": True}
+
+	pin = peer
 	schema = None
+	project_name = ""
+	project_desc = ""
+	project_prefix = "PROJ"
+	if not peer and not server:
+		# The directory places the project. An entry of another class - a
+		# person, a feed - is no project to subscribe to.
+		directory = mochi.directory.get(project_id)
+		if directory == None or len(directory) == 0 or directory.get("class") != "project":
+			return {"error": "errors.unable_to_find_project_in_directory", "code": 404}
+		project_name = directory.get("name", "")
+		server = directory.get("location", "")
+	# Fetch the information and the first part of the schema from the owner,
+	# so the page has them before the client navigates. A listing grants
+	# nothing, so an owner that refuses, or cannot be reached, leaves no
+	# replica that never fills.
 	if peer or server:
 		if not peer:
-			peer = mochi.remote.peer(server)
+			peer = owner_peer(server)
 		if not peer:
-			a.error.label(502, "errors.unable_to_connect_to_server")
-			return
+			return {"error": "errors.unable_to_connect_to_server", "code": 502}
 		response = remote_dict(mochi.remote.request(project_id, "projects", "information", {"project": project_id}, peer))
 		if not response or response.get("error"):
-			remote_error(a, response, 404)
-			return
-		project_name = response.get("name", "")
+			return remote_refusal(response, 404)
+		project_name = response.get("name", project_name)
 		project_desc = response.get("description", "")
 		project_prefix = response.get("prefix", "PROJ")
-		# Fetch schema so it is available before the frontend navigates
 		schema = schema_fetch(project_id, peer, SCHEMA_START)
-	else:
-		# Use directory lookup when no server specified
-		directory = mochi.directory.get(project_id)
-		if directory == None or len(directory) == 0:
-			a.error.label(404, "errors.unable_to_find_project_in_directory")
-			return
-		project_name = directory.get("name", "")
-		project_desc = ""
-		project_prefix = "PROJ"
-		server = directory.get("location", "")
-		# Fetch full info and schema from the resolved server
-		if server:
-			peer = mochi.remote.peer(server)
-			if peer:
-				response = remote_dict(mochi.remote.request(project_id, "projects", "information", {"project": project_id}, peer))
-				if response and not response.get("error"):
-					project_name = response.get("name", project_name)
-					project_desc = response.get("description", "")
-					project_prefix = response.get("prefix", "PROJ")
-				schema = schema_fetch(project_id, peer, SCHEMA_START)
 
 	now = mochi.time.now()
 	fp = mochi.entity.fingerprint(project_id) or ""
 
-	# Insert the remote project
 	# populated=0: the board shows a loading state until the schema pull below
 	# reaches its last part, or every chunk of the owner's sync/batch has landed
 	# (event_sync_batch), whichever is first.
@@ -6372,21 +6857,30 @@ def action_subscribe(a):
 	# before the schema is applied, so a pull that stops short still leaves a
 	# subscription the owner's sync batch fills.
 	if peer:
-		mochi.message.send.peer(peer, p2p_headers(user_id, project_id, "subscribe"), {"name": a.user.identity.name})
+		mochi.message.send.peer(peer, p2p_headers(user.identity.id, project_id, "subscribe"), {"name": user.identity.name})
 	else:
-		mochi.message.send(p2p_headers(user_id, project_id, "subscribe"), {"name": a.user.identity.name})
+		mochi.message.send(p2p_headers(user.identity.id, project_id, "subscribe"), {"name": user.identity.name})
 	mochi.broadcast.touch(project_id)
 
 	# Apply the first part so the project page has content at once, and leave
-	# the rest to a continuation straight away (a budget of 0): the client gives
-	# up on this request after 30 seconds, and each further part may take that
+	# the rest to a continuation straight away (a budget of 0): the client
+	# that asked waits at most 30 seconds, and each further part may take that
 	# long. The board shows its loading state until the last part lands.
 	if schema and not schema.get("error"):
 		pull = schema_begin(project_id, False)
 		schema_claim(project_id, pull)
 		insert_schema(project_id, schema, peer, started, None, 0, 0, pull)
+	else:
+		subscribe_pull(project_id)
 
-	return {"data": {"fingerprint": fp}}
+	return {"fingerprint": fp, "subscribed": False}
+
+# subscribe_pull(project_id): a new replica whose first part could not be read
+# at once pulls the project itself shortly after (schedule_resync) rather than
+# wait on the owner's sync batch, which an owner holds back from a member it
+# sent one to within snapshot_seconds (event_subscribe).
+def subscribe_pull(project_id):
+	resync_defer(project_id, False, development("schema/late", SCHEMA_LATE))
 
 # Unsubscribe from a remote project
 def action_unsubscribe(a):
@@ -6467,7 +6961,7 @@ def attachments_many(ids, project_id, kind="object"):
 # and class lists. Six queries, whatever the size of the design.
 def design_dump(project_id):
 	classes = mochi.db.rows("select id, name, rank, requests, title from classes where project=? order by rank", project_id) or []
-	fields = mochi.db.rows("select class, id, name, fieldtype, flags, multi, rank, card, position, rows, min, max, pattern, minlength, maxlength from fields where project=? order by class, rank", project_id) or []
+	fields = mochi.db.rows("select " + ", ".join(FIELD_COLUMNS) + " from fields where project=? order by class, rank", project_id) or []
 	options = mochi.db.rows("select class, field, id, name, colour, icon, rank from options where project=? order by class, field, rank", project_id) or []
 	hierarchy = []
 	hierarchy_map = {}
@@ -6475,17 +6969,41 @@ def design_dump(project_id):
 		hierarchy_map.setdefault(h["class"], []).append(h["parent"])
 	for cls, parents in hierarchy_map.items():
 		hierarchy.append({"class": cls, "parents": parents})
-	views = mochi.db.rows("select id, name, viewtype, filter, columns, rows, sort, direction, rank, border from views where project=? order by rank, name", project_id) or []
+	return {"classes": classes, "fields": fields, "options": options, "hierarchy": hierarchy, "views": views_dump(project_id)}
+
+# views_dump(project_id, view_id=None) -> the project's views, or the one view
+# view_id names, in design_dump's shape: each row with its rank and its field
+# and class lists comma-joined.
+def views_dump(project_id, view_id=None):
+	if view_id == None:
+		views = mochi.db.rows("select id, name, viewtype, filter, columns, rows, sort, direction, rank, border, show from views where project=? order by rank, id", project_id) or []
+		fields = mochi.db.rows("select view, field from view_fields where project=? order by rank", project_id) or []
+		classes = mochi.db.rows("select vc.view as view, vc.class as class from view_classes vc join classes c on c.project=vc.project and c.id=vc.class where vc.project=?", project_id) or []
+	else:
+		views = mochi.db.rows("select id, name, viewtype, filter, columns, rows, sort, direction, rank, border, show from views where project=? and id=?", project_id, view_id) or []
+		fields = mochi.db.rows("select view, field from view_fields where project=? and view=? order by rank", project_id, view_id) or []
+		classes = mochi.db.rows("select vc.view as view, vc.class as class from view_classes vc join classes c on c.project=vc.project and c.id=vc.class where vc.project=? and vc.view=?", project_id, view_id) or []
 	vf_map = {}
-	for vf in mochi.db.rows("select view, field from view_fields where project=? order by rank", project_id) or []:
+	for vf in fields:
 		vf_map.setdefault(vf["view"], []).append(vf["field"])
 	vc_map = {}
-	for vc in mochi.db.rows("select vc.view as view, vc.class as class from view_classes vc join classes c on c.project=vc.project and c.id=vc.class where vc.project=?", project_id) or []:
+	for vc in classes:
 		vc_map.setdefault(vc["view"], []).append(vc["class"])
 	for v in views:
 		v["fields"] = ",".join(vf_map.get(v["id"], []))
 		v["classes"] = ",".join(vc_map.get(v["id"], []))
-	return {"classes": classes, "fields": fields, "options": options, "hierarchy": hierarchy, "views": views}
+	return views
+
+# view_payload(project_id, view_id) -> the view/create and view/update broadcast:
+# the view as design_dump gives it, with its project, so the live event and a
+# resync cannot differ. None when the project holds no such view.
+def view_payload(project_id, view_id):
+	views = views_dump(project_id, view_id)
+	if not views:
+		return None
+	payload = dict(views[0])
+	payload["project"] = project_id
+	return payload
 
 # project_dump(project_id) -> dict: the design plus every object with its
 # values, comments (each with attachments), activity and attachments, and the
@@ -6495,7 +7013,7 @@ def design_dump(project_id):
 # send_project_data reshapes it into the sync/batch form.
 def project_dump(project_id):
 	dump = design_dump(project_id)
-	objects = mochi.db.rows("select id, class, number, parent, rank, created, updated from objects where project=?", project_id) or []
+	objects = mochi.db.rows("select id, class, number, parent, rank, created, updated, version from objects where project=?", project_id) or []
 	ids = [obj["id"] for obj in objects]
 	values_map = {}
 	comments_map = {}
@@ -6527,7 +7045,15 @@ def project_dump(project_id):
 			obj["attachments"] = obj_atts
 	dump["objects"] = objects
 	dump["links"] = mochi.db.rows("select l.source, l.target, l.linktype from links l join objects o on l.source = o.id where o.project=?", project_id) or []
+	dump["members"] = members_dump(project_id)
 	return dump
+
+# members_dump(project_id) -> the project's roster, {id, name} each, the owner's
+# own row among them: what a replica holds as its subscribers, so its people
+# list, owner name and member avatars read what the owner's do. Every member
+# with view access is sent it.
+def members_dump(project_id):
+	return mochi.db.rows("select id, name from subscribers where project=? order by id", project_id) or []
 
 # Core decodes at most 10,000 elements in one array and 100 MB on one stream,
 # each read within 30 seconds, so a large project's schema cannot travel as one
@@ -6539,7 +7065,9 @@ def project_dump(project_id):
 SCHEMA_ROWS = 1000
 SCHEMA_BYTES = 8388608
 SCHEMA_START = {"list": "classes", "after": []}
-SCHEMA_LISTS = ["classes", "fields", "options", "hierarchy", "views", "objects", "values", "comments", "activity", "attachments", "links"]
+# The roster (members) goes last: a replica from before it reads the parts
+# before and ignores the list.
+SCHEMA_LISTS = ["classes", "fields", "options", "hierarchy", "views", "objects", "values", "comments", "activity", "attachments", "links", "members"]
 # The most parts one pull follows, across its continuations. Core allows an
 # app 600 remote calls a minute to one target.
 SCHEMA_PARTS = 500
@@ -6553,13 +7081,69 @@ SCHEMA_TIME = 60
 # one: past request_resync's 60-second throttle, so the fresh pull is not
 # refused.
 SCHEMA_LATE = 61
+# The seconds the continuation of a pull that ran out of time waits before it
+# takes the rest.
+SCHEMA_WAIT = 0
 # How many holdings rows one statement writes or strikes out.
 SCHEMA_BATCH = 200
+
+# development(name, default) -> value: what a test sets for name on a
+# development server (mochi.development.value), so a flow can page a small
+# project, stop a pull short or bound an import without rewriting this file:
+# "schema/rows", "schema/parts", "schema/time", "schema/late" and
+# "schema/wait" (SCHEMA_*), "resync/throttle" (RESYNC_THROTTLE),
+# "ranks/spread" and "ranks/chunk" (RANK_*), "imports/maximum"
+# (IMPORT_MAXIMUM), and the fault points described where they are read, each
+# inert unless set. default everywhere else, and on a core from before it.
+def development(name, default):
+	return mochi.development.value(name, default) if hasattr(mochi, "development") else default
+
+# development_hold(name): wait the seconds a test sets for name before going
+# on, so a flow holds a race open at that point; at once where none is set.
+def development_hold(name):
+	development_wait(development(name, 0))
+
+# development_wait(seconds): go on once seconds have passed. Starlark has no
+# sleep, so the clock is read until then.
+def development_wait(seconds):
+	if seconds <= 0:
+		return
+	until = mochi.time.now() + seconds
+	for _ in range(100000000):
+		if mochi.time.now() >= until:
+			break
+
+# development_list(name) -> the comma-separated names a test sets for name.
+def development_list(name):
+	return [item.strip() for item in development(name, "").split(",") if item.strip()]
+
+# development_json(name) -> the JSON object a test sets for name, or {}.
+def development_json(name):
+	text = development(name, "")
+	if not text:
+		return {}
+	value = json.decode(text, None)
+	return value if type(value) == "dict" else {}
+
+# change_time() -> the time the owner stamps a move or an update with: its
+# clock's. Development values "clock/fixed" (a time it stands at) and
+# "clock/ahead" (seconds it runs ahead) set the clock of a flow's owner.
+def change_time():
+	fixed = development("clock/fixed", 0)
+	if fixed > 0:
+		return fixed
+	return mochi.time.now() + development("clock/ahead", 0)
+
+# reparent_hold(): fault point "hold/reparent", the seconds a move or an
+# update that puts an object under a parent waits before it takes its lock, so
+# a flow changes the object between the action's read of it and the lock.
+def reparent_hold():
+	development_hold("hold/reparent")
 # The lists of what a replica holds that a complete pull may prune
 # (schema_holdings): the design's under held["design"], the rest at the top,
 # each keyed as schema_named keys what a pull named.
 SCHEMA_DESIGN = ["classes", "fields", "options", "hierarchy", "views", "view_fields", "view_classes"]
-SCHEMA_HELD = ["objects", "comments", "values", "attachments", "links"] + SCHEMA_DESIGN
+SCHEMA_HELD = ["objects", "comments", "values", "attachments", "links", "members"] + SCHEMA_DESIGN
 # How many times in a row a continuation whose part went unanswered is tried
 # again before the pull waits for the next resync.
 SCHEMA_RETRIES = 3
@@ -6569,16 +7153,17 @@ SCHEMA_RETRIES = 3
 # costs in bytes beyond a fixed allowance.
 SCHEMA_SPECS = {
 	"classes": {"columns": "id, name, rank, requests, title", "source": "classes where project=?", "scope": 1, "keys": ["id"], "size": "length(cast(name as blob)) + length(cast(title as blob)) + length(cast(requests as blob))"},
-	"fields": {"columns": "class, id, name, fieldtype, flags, multi, rank, card, position, rows, min, max, pattern, minlength, maxlength", "source": "fields where project=?", "scope": 1, "keys": ["class", "id"], "size": "length(cast(name as blob)) + length(cast(flags as blob)) + length(cast(position as blob)) + length(cast(min as blob)) + length(cast(max as blob)) + length(cast(pattern as blob))"},
+	"fields": {"columns": ", ".join(FIELD_COLUMNS), "source": "fields where project=?", "scope": 1, "keys": ["class", "id"], "size": "length(cast(name as blob)) + length(cast(flags as blob)) + length(cast(position as blob)) + length(cast(min as blob)) + length(cast(max as blob)) + length(cast(pattern as blob)) + length(cast(prefix as blob)) + length(cast(suffix as blob)) + length(cast(format as blob))"},
 	"options": {"columns": "class, field, id, name, colour, icon, rank", "source": "options where project=?", "scope": 1, "keys": ["class", "field", "id"], "size": "length(cast(name as blob)) + length(cast(icon as blob))"},
 	"hierarchy": {"columns": "class, parent", "source": "hierarchy where project=?", "scope": 1, "keys": ["class", "parent"], "size": "0"},
-	"views": {"columns": "id, name, viewtype, filter, columns, rows, sort, direction, rank, border", "source": "views where project=?", "scope": 1, "keys": ["id"], "size": "length(cast(name as blob)) + length(cast(filter as blob)) + length(cast(columns as blob)) + length(cast(rows as blob)) + length(cast(sort as blob))"},
-	"objects": {"columns": "id, class, number, parent, rank, created, updated", "source": "objects where project=?", "scope": 1, "keys": ["id"], "size": "0"},
-	"values": {"columns": "v.object as object, v.field as field, v.value as value", "source": "\"values\" v join objects o on o.id=v.object where o.project=?", "scope": 1, "keys": ["v.object", "v.field"], "size": "length(cast(v.value as blob))"},
+	"views": {"columns": "id, name, viewtype, filter, columns, rows, sort, direction, rank, border, show", "source": "views where project=?", "scope": 1, "keys": ["id"], "size": "length(cast(name as blob)) + length(cast(filter as blob)) + length(cast(columns as blob)) + length(cast(rows as blob)) + length(cast(sort as blob))"},
+	"objects": {"columns": "id, class, number, parent, rank, created, updated, version", "source": "objects where project=?", "scope": 1, "keys": ["id"], "size": "0"},
+	"values": {"columns": "v.object as object, v.field as field, v.value as value, o.version as version", "source": "\"values\" v join objects o on o.id=v.object where o.project=?", "scope": 1, "keys": ["v.object", "v.field"], "size": "length(cast(v.value as blob))"},
 	"comments": {"columns": "c.object as object, c.id as id, c.parent as parent, c.author as author, c.name as name, c.content as content, c.created as created, c.edited as edited", "source": "comments c join objects o on o.id=c.object where o.project=?", "scope": 1, "keys": ["c.id"], "size": "length(cast(c.content as blob)) + length(cast(c.name as blob))"},
 	"activity": {"columns": "a.object as object, a.id as id, a.user as user, a.action as action, a.field as field, a.oldvalue as oldvalue, a.newvalue as newvalue, a.created as created", "source": "activity a join objects o on o.id=a.object where o.project=?", "scope": 1, "keys": ["a.id"], "size": "length(cast(a.oldvalue as blob)) + length(cast(a.newvalue as blob))"},
 	"attachments": {"columns": "*", "source": "attachments where ((kind='object' and object in (select id from objects where project=?)) or (kind='comment' and object in (select c.id from comments c join objects o on o.id=c.object where o.project=?)))", "scope": 2, "keys": ["id"], "size": "960"},
 	"links": {"columns": "l.source as source, l.target as target, l.linktype as linktype", "source": "links l join objects o on o.id=l.source where o.project=?", "scope": 1, "keys": ["l.source", "l.target", "l.linktype"], "size": "0"},
+	"members": {"columns": "id, name", "source": "subscribers where project=?", "scope": 1, "keys": ["id"], "size": "length(cast(name as blob))"},
 }
 
 # schema_cursor(value) -> bool: whether value is a part cursor: the list the
@@ -6639,8 +7224,20 @@ def schema_window(sizes, budget):
 def schema_list(project_id, name, after, budget):
 	if budget["rows"] <= 0:
 		return [], list(after)
-	spec = SCHEMA_SPECS[name]
+	spec = dict(SCHEMA_SPECS[name])
 	scope = [project_id] * spec["scope"]
+	# Fault point "fail/part" (schema_altered): with "omit" ({list: {column:
+	# value}}), the list leaves out the rows holding that value, as one read
+	# before they were made, or while they were removed, would; with "short"
+	# (a list), each part of it sends one row fewer than it sized.
+	altered = schema_altered()
+	omitted = altered.get("omit", {}).get(name) if type(altered.get("omit")) == "dict" else None
+	if type(omitted) == "dict":
+		for column, value in omitted.items():
+			if schema_column(column):
+				spec["source"] += " and " + column + "!=?"
+				scope.append(value)
+	short = altered.get("short") == name
 	names = [k.split(".")[-1] for k in spec["keys"]]
 	beyond, beyond_args = ("1=1", []) if not after else schema_compare(spec["keys"], after)
 	fits = " and ".join(["length(cast(" + k + " as blob))<=?" for k in spec["keys"]])
@@ -6652,7 +7249,7 @@ def schema_list(project_id, name, after, budget):
 	rows = []
 	if count:
 		upto, upto_args = schema_compare(spec["keys"], [sizes[count - 1][n] for n in names], True)
-		rows = list(mochi.db.rows("select " + spec["columns"] + " from " + spec["source"] + " and " + beyond + " and " + upto + " and " + fits + " order by " + order + " limit ?", *(scope + beyond_args + upto_args + fits_args + [count])) or [])
+		rows = list(mochi.db.rows("select " + spec["columns"] + " from " + spec["source"] + " and " + beyond + " and " + upto + " and " + fits + " order by " + order + " limit ?", *(scope + beyond_args + upto_args + fits_args + [count - 1 if short and count > 1 else count])) or [])
 	if count >= len(sizes) and len(rows) >= count:
 		last = None
 	elif rows:
@@ -6662,6 +7259,22 @@ def schema_list(project_id, name, after, budget):
 	else:
 		last = list(after)
 	return schema_shape(project_id, name, rows), last
+
+# schema_altered() -> how a test has the owner's parts differ from its true ones
+# (the fault point "fail/part", a JSON object read where each key is used:
+# "refuse", "add", "omit" and "short"), or {}.
+def schema_altered():
+	return development_json("fail/part")
+
+# schema_column(name) -> whether name may stand as a column in a statement: a
+# word, or a table's alias and a word.
+def schema_column(name):
+	if type(name) != "string" or not name or len(name) > 64:
+		return False
+	for character in name.elems():
+		if not (character.isalnum() or character in "_."):
+			return False
+	return True
 
 # schema_shape(project_id, name, rows) -> rows in the shape design_merge and
 # schema_merge read: hierarchy as {class, parents}, views with their field and
@@ -6691,7 +7304,7 @@ def schema_shape(project_id, name, rows):
 # schema from cursor on, and the cursor of the part after it, or None after the
 # last.
 def schema_part(project_id, cursor):
-	budget = {"rows": SCHEMA_ROWS, "bytes": SCHEMA_BYTES, "taken": 0}
+	budget = {"rows": development("schema/rows", SCHEMA_ROWS), "bytes": SCHEMA_BYTES, "taken": 0}
 	lists = {}
 	for name in SCHEMA_LISTS:
 		lists[name] = []
@@ -6707,6 +7320,13 @@ def schema_part(project_id, cursor):
 # Return the full project schema (classes, fields, options, hierarchy, views)
 def event_schema(e):
 	project_id = e.header("to")
+	# Development value "hold/part": the seconds the owner takes over a part.
+	development_hold("hold/part")
+	# A change's events go out before its transaction commits (events_commit),
+	# so a pull one of them set going can arrive while it is still open. Taking
+	# the write lock, which it holds until then, waits for it, so what is read
+	# below holds the change.
+	mochi.db.transaction().commit()
 	# Include the project row's name/description/prefix: a directory rename via
 	# mochi.entity.update fires no project/update, so only the resync carries it.
 	project = mochi.db.row("select id, name, description, prefix from projects where id=? and owner=1", project_id)
@@ -6721,11 +7341,13 @@ def event_schema(e):
 
 	# Project row first so subscribers can reconcile metadata (name /
 	# description / prefix) on resync without waiting for a project/update
-	# broadcast that might never come.
+	# broadcast that might never come. owner names the member of the roster
+	# (the members list) who owns the project, so a replica names its owner.
 	metadata = {
 		"name": project.get("name", ""),
 		"description": project.get("description", ""),
 		"prefix": project.get("prefix", "PROJ"),
+		"owner": get_owner_identity(project_id),
 	}
 
 	# One part of the schema. The gate above runs for every part, so a peer
@@ -6736,9 +7358,21 @@ def event_schema(e):
 		if not schema_cursor(part):
 			e.stream.write({"error": "errors.invalid_data"})
 			return
+		# Fault point "fail/part" (schema_altered): with "refuse", every part
+		# after the first is refused, as an owner that turns the requester
+		# away part way does; with "add", the first part carries those rows
+		# too, as a hostile or broken owner's may.
+		altered = schema_altered()
+		first = part["list"] == SCHEMA_START["list"] and not part["after"]
+		if altered.get("refuse") and not first:
+			e.stream.write({"error": "errors.access_denied"})
+			return
 		lists, next = schema_part(project_id, part)
 		reply = {"project": metadata, "part": part}
 		reply.update(lists)
+		if first and type(altered.get("add")) == "dict":
+			for name, rows in altered["add"].items():
+				reply[name] = list(reply.get(name) or []) + list(sequence(rows))
 		if next:
 			reply["next"] = next
 		e.stream.write(reply)
@@ -6754,25 +7388,46 @@ def event_schema(e):
 		"views": dump["views"],
 		"objects": dump["objects"],
 		"links": dump["links"],
+		"members": dump["members"],
 	})
 
-# field_limits(field) -> dict: the validation limits a field row from the owner
-# carries - min, max and pattern as text, minlength and maxlength as whole
-# numbers - each only when present and of its type, so a row without them
-# leaves the replica's own.
-def field_limits(field):
-	limits = {}
-	for name in ("min", "max", "pattern"):
+# field_row(project_id, field) -> the row a field from the owner is written as,
+# every column of FIELD_COLUMNS reduced to its type on the way in: the name and
+# type as text, always present, and each other attribute only when present as
+# text (FIELD_TEXT) or a whole number (FIELD_NUMBER), so a row without it
+# leaves the replica's own and a new row takes the table's default. None for a
+# field whose class or id is not a string.
+def field_row(project_id, field):
+	if type(field.get("class")) != "string" or type(field.get("id")) != "string":
+		return None
+	row = {"project": project_id, "class": field["class"], "id": field["id"], "name": "", "fieldtype": "text"}
+	for name in FIELD_TEXT:
 		value = field.get(name)
 		if type(value) == "string" and len(value) <= 1000:
-			limits[name] = value
-	for name in ("minlength", "maxlength"):
+			row[name] = value
+	for name in FIELD_NUMBER:
 		value = field.get(name)
 		if type(value) == "float" and value >= 0 and value < 1000000000 and value == int(value):
 			value = int(value)
 		if type(value) == "int" and value >= 0 and value < 1000000000:
-			limits[name] = value
-	return limits
+			row[name] = value
+	return row
+
+# field_write(project_id, row, guard=None) -> whether it wrote a field row
+# (field_row) to a replica. A field the write makes a user field, from any
+# other type or none, keeps only the values that are entity ids: a client
+# builds a person's address from the value, and fetches it with the session,
+# so a value written while the owner had the field as text must not become one
+# (value_write refuses the same values as they arrive).
+def field_write(project_id, row, guard=None):
+	previous = mochi.db.row("select fieldtype from fields where project=? and class=? and id=?", project_id, row["class"], row["id"])
+	if not row_merge("fields", ["project", "class", "id"], row, None, guard):
+		return False
+	if row["fieldtype"] == "user" and (not previous or previous["fieldtype"] != "user"):
+		for value in mochi.db.rows("select v.object as object, v.value as value from \"values\" v join objects o on o.id=v.object where o.project=? and o.class=? and v.field=? and v.value!=''", project_id, row["class"], row["id"]) or []:
+			if not mochi.text.valid(value["value"], "entity"):
+				row_remove("values", "object=? and field=?", [value["object"], row["id"]])
+	return True
 
 # design_merge(project_id, schema) -> whether it skipped a late row: upserts the
 # design tables from a dump in event_schema's flat shape. Editable rows are
@@ -6786,16 +7441,17 @@ def design_merge(project_id, schema):
 	for c in sequence(schema.get("classes")):
 		if type(c) != "dict":
 			continue
-		row_merge("classes", ["project", "id"], {"id": c.get("id", ""), "project": project_id, "name": c.get("name", ""), "rank": c.get("rank", 0), "requests": c.get("requests", ""), "title": c.get("title", "title")}, None, schema_guard("projects", "id=? and owner=0", project_id))
+		row_merge("classes", ["project", "id"], {"project": project_id, "id": c.get("id", ""), "name": c.get("name", ""), "rank": c.get("rank", 0), "requests": c.get("requests", ""), "title": c.get("title", "title")}, None, schema_guard("projects", "id=? and owner=0", project_id))
 	for f in sequence(schema.get("fields")):
 		if type(f) != "dict":
 			continue
-		if not schema_class(project_id, f.get("class", "")):
+		field = field_row(project_id, f)
+		if not field:
+			continue
+		if not schema_class(project_id, field["class"]):
 			late = True
 			continue
-		field = {"project": project_id, "class": f.get("class", ""), "id": f.get("id", ""), "name": f.get("name", ""), "fieldtype": f.get("fieldtype", "text"), "flags": f.get("flags", ""), "multi": f.get("multi", 0), "rank": f.get("rank", 0), "card": f.get("card", 1), "position": f.get("position", ""), "rows": f.get("rows", 1)}
-		field.update(field_limits(f))
-		row_merge("fields", ["project", "class", "id"], field, None, schema_guard("classes", "project=? and id=?", project_id, f.get("class", "")))
+		field_write(project_id, field, schema_guard("classes", "project=? and id=?", project_id, field["class"]))
 	for o in sequence(schema.get("options")):
 		if type(o) != "dict":
 			continue
@@ -6817,7 +7473,7 @@ def design_merge(project_id, schema):
 		if type(v) != "dict":
 			continue
 		view_id = v.get("id", "")
-		row_merge("views", ["project", "id"], {"id": view_id, "project": project_id, "name": v.get("name", ""), "viewtype": v.get("viewtype", "board"), "filter": v.get("filter", ""), "columns": v.get("columns", ""), "rows": v.get("rows", ""), "sort": v.get("sort", ""), "direction": v.get("direction", "asc"), "rank": v.get("rank", 0), "border": v.get("border", "")}, None, schema_guard("projects", "id=? and owner=0", project_id))
+		row_merge("views", ["project", "id"], {"project": project_id, "id": view_id, "name": v.get("name", ""), "viewtype": v.get("viewtype", "board"), "filter": v.get("filter", ""), "columns": v.get("columns", ""), "rows": v.get("rows", ""), "sort": v.get("sort", ""), "direction": v.get("direction", "asc"), "rank": v.get("rank", 0), "border": v.get("border", ""), "show": view_show(v.get("show")) or ""}, None, schema_guard("projects", "id=? and owner=0", project_id))
 		fields_csv = v.get("fields", "")
 		if type(fields_csv) == "string" and fields_csv:
 			rank = 0
@@ -6931,8 +7587,15 @@ def design_prune(project_id, schema, held=None, permit=None):
 # schema_fetch(project_id, peer, part) -> one part of the owner's schema, or
 # None. An owner that predates parts ignores `part` and answers the whole schema,
 # which carries no `next` and so is complete on its own.
+#
+# Fault point "fail/fetch": the request is lost, and gets nothing. Development
+# value "schema/whole": it asks without a part, as a subscriber from before
+# parts did.
 def schema_fetch(project_id, peer, part):
-	return remote_dict(mochi.remote.request(project_id, "projects", "schema", {"part": part}, peer))
+	if development("fail/fetch", False):
+		return None
+	asked = {} if development("schema/whole", False) else {"part": part}
+	return remote_dict(mochi.remote.request(project_id, "projects", "schema", asked, peer))
 
 # A part (a reply echoing its cursor) is held to the rows a part may carry,
 # across all its lists. A whole schema from an owner that predates parts is not.
@@ -6945,7 +7608,7 @@ def schema_bounded(schema):
 		if value != None and type(value) not in ["list", "tuple"]:
 			return False
 		rows += len(value or [])
-	return rows <= SCHEMA_ROWS
+	return rows <= development("schema/rows", SCHEMA_ROWS)
 
 # Apply a schema to the local database: schema is a part already received, or
 # a whole schema, and the parts after it are pulled from the owner and applied
@@ -6966,14 +7629,17 @@ def schema_bounded(schema):
 # which its continuations carry. A pull that is no longer the replica's own
 # (schema_current) - the replica was dropped, or a newer pull replaced it -
 # stops where it finds that out, and applies no part after.
-def insert_schema(project_id, schema, peer="", started=None, held=None, parts=0, budget=SCHEMA_TIME, pull=None):
+def insert_schema(project_id, schema, peer="", started=None, held=None, parts=0, budget=None, pull=None):
 	if started == None:
 		started = mochi.time.now()
+	if budget == None:
+		budget = development("schema/time", SCHEMA_TIME)
 	pull = schema_pull(pull)
 	survivors = {"design": {"classes": [], "fields": [], "options": [], "hierarchy": [], "views": []},
-		"objects": {}, "comments": {}, "values": {}, "attachments": {}, "links": {}}
-	for _ in range(SCHEMA_PARTS):
-		if parts >= SCHEMA_PARTS:
+		"objects": {}, "comments": {}, "values": {}, "attachments": {}, "links": {}, "members": {}}
+	most = development("schema/parts", SCHEMA_PARTS)
+	for _ in range(most):
+		if parts >= most:
 			break
 		parts += 1
 		if not schema_bounded(schema):
@@ -6993,7 +7659,14 @@ def insert_schema(project_id, schema, peer="", started=None, held=None, parts=0,
 			return schema_finish(project_id, survivors, held, pull)
 		if not schema_cursor(next):
 			break
+		# Fault point "fail/pull": the pull ends here with an error, as the
+		# time limit of the action or event it runs in would end it.
+		if development("fail/pull", False):
+			fail("the pull is stopped by the fault point fail/pull")
 		if mochi.time.now() - started >= budget:
+			# Fault point "hold/keep": the seconds the pull waits before it
+			# keeps what it may still prune, so a flow drops the project there.
+			development_hold("hold/keep")
 			schema_keep(project_id, survivors, held, pull)
 			schema_resume(project_id, "stopped", next, parts, 0, pull)
 			return False
@@ -7092,7 +7765,7 @@ def schema_finish(project_id, survivors, held, pull):
 	current = mochi.db.execute("update projects set populated=1 where id=? and owner=0 and exists (select 1 from holdings where project=? and pull=? and list='' and key='')", project_id, project_id, pull["id"]) > 0
 	schema_end(project_id, pull)
 	if current and pull["late"] and not pull["repeat"]:
-		mochi.schedule.after("schedule_resync", {"project": project_id}, SCHEMA_LATE)
+		mochi.schedule.after("schedule_resync", {"project": project_id}, development("schema/late", SCHEMA_LATE))
 	return current
 
 # schema_keep(project_id, survivors, held, pull) records, as a pull that prunes
@@ -7159,7 +7832,7 @@ def schema_resume(project_id, outcome, cursor, parts, attempt=0, pull=None):
 	data = {"project": project_id, "cursor": cursor, "parts": parts, "pull": pull}
 	if outcome == "stopped":
 		data["attempt"] = 0
-		mochi.schedule.after("schedule_schema", data, 0)
+		mochi.schedule.after("schedule_schema", data, development("schema/wait", SCHEMA_WAIT))
 	elif outcome == "unanswered" and attempt < SCHEMA_RETRIES:
 		data["attempt"] = attempt + 1
 		mochi.schedule.after("schedule_schema", data, 60 * (attempt + 1) * (attempt + 1))
@@ -7203,7 +7876,7 @@ def schedule_schema(e):
 	if not schema or schema.get("error"):
 		schema_resume(project_id, schema_outcome(schema), cursor, parts, attempt, pull)
 		return
-	if insert_schema(project_id, schema, peer, started, None, parts, SCHEMA_TIME, pull):
+	if insert_schema(project_id, schema, peer, started, None, parts, None, pull):
 		schema_completed(project_id)
 
 # schema_count(value) -> a count carried in a schedule's data, or 0.
@@ -7252,6 +7925,8 @@ def schema_holdings(project_id):
 		held["attachments"][row["id"]] = True
 	for row in mochi.db.rows("select source, target, linktype from links where project=?", project_id) or []:
 		held["links"][(row["source"], row["target"], row["linktype"])] = True
+	for row in mochi.db.rows("select id from subscribers where project=?", project_id) or []:
+		held["members"][row["id"]] = True
 	design = held["design"]
 	for row in mochi.db.rows("select id from classes where project=?", project_id) or []:
 		design["classes"][row["id"]] = True
@@ -7284,13 +7959,17 @@ def schema_merge(project_id, schema, survivors):
 	project_data = schema.get("project")
 	if type(project_data) == "dict":
 		row_set("projects", "id=? and owner=0", [project_id], {"name": project_data.get("name", ""), "description": project_data.get("description", ""), "prefix": project_data.get("prefix", "PROJ")})
+		owner_record(project_id, project_data.get("owner"))
 	late = design_merge(project_id, schema)
+	members_merge(project_id, schema.get("members"), survivors["members"])
 	for name in survivors["design"]:
 		survivors["design"][name].extend(sequence(schema.get(name)))
 	for obj in sequence(schema.get("objects")):
 		if type(obj) != "dict":
 			continue
 		object_id = obj.get("id", "")
+		if not identifier(object_id):
+			continue
 		survivors["objects"][object_id] = True
 		# Never adopt/reassign an object that already belongs to another
 		# project, or an id a comment holds - a malicious owner's dump could
@@ -7298,19 +7977,28 @@ def schema_merge(project_id, schema, survivors):
 		if foreign_object(object_id, project_id):
 			continue
 		# A late object is skipped; the rows nested in it below are still
-		# named, and land only on an object the replica holds.
+		# named, and land only on an object the replica holds. One the replica
+		# holds at a later version than the part's, which a change broadcast
+		# since the owner read the part has reached, keeps its row
+		# (version_take), checked in the same statement as the write.
+		version = owner_version(obj.get("version"))
 		if schema_class(project_id, obj.get("class", "")):
-			object_merge({"id": object_id, "project": project_id, "class": obj.get("class", ""), "number": obj.get("number", 0), "parent": obj.get("parent", ""), "rank": obj.get("rank", 0), "created": obj.get("created", 0), "updated": obj.get("updated", 0)}, schema_guard("classes", "project=? and id=?", project_id, obj.get("class", "")))
+			row = {"id": object_id, "project": project_id, "class": obj["class"], "number": number(obj.get("number")), "parent": text(obj.get("parent")), "rank": rank_copy(obj.get("rank")), "created": number(obj.get("created")), "updated": number(obj.get("updated"))}
+			guard = schema_guard("classes", "project=? and id=?", project_id, obj["class"])
+			if version != None:
+				row["version"] = version
+				guard = (guard[0] + " and not exists (select 1 from objects where id=? and version>?)", guard[1] + [object_id, version])
+			object_merge(row, guard)
 		else:
 			late = True
 		schema_attachments(project_id, survivors, object_id, obj.get("attachments"), "object")
 		values = obj.get("values")
 		if type(values) == "dict":
 			for field in values:
-				schema_value(project_id, survivors, {"object": object_id, "field": field, "value": values[field]})
+				schema_value(project_id, survivors, {"object": object_id, "field": field, "value": values[field], "version": version})
 		for c in sequence(obj.get("comments")):
-			if type(c) == "dict":
-				schema_comment(project_id, survivors, dict(c, object=object_id))
+			if type(c) == "dict" and schema_comment(project_id, survivors, dict(c, object=object_id)):
+				late = True
 		for act in sequence(obj.get("activity")):
 			if type(act) == "dict":
 				schema_activity(project_id, dict(act, object=object_id))
@@ -7318,8 +8006,8 @@ def schema_merge(project_id, schema, survivors):
 		if type(v) == "dict":
 			schema_value(project_id, survivors, v)
 	for c in sequence(schema.get("comments")):
-		if type(c) == "dict":
-			schema_comment(project_id, survivors, c)
+		if type(c) == "dict" and schema_comment(project_id, survivors, c):
+			late = True
 	for act in sequence(schema.get("activity")):
 		if type(act) == "dict":
 			schema_activity(project_id, act)
@@ -7335,49 +8023,137 @@ def schema_merge(project_id, schema, survivors):
 	for l in sequence(schema.get("links")):
 		if type(l) != "dict":
 			continue
-		survivors["links"][(l.get("source", ""), l.get("target", ""), l.get("linktype", ""))] = True
+		source = text(l.get("source"))
+		target = text(l.get("target"))
+		# A type the link handlers do not know is read as the sync batch reads
+		# it: a link stored under it could not be matched by a delete.
+		linktype = l.get("linktype")
+		if linktype not in ["blocks", "relates", "duplicates"]:
+			linktype = "relates"
+		survivors["links"][(source, target, linktype)] = True
 		# (project, source, target, linktype) is the full key; links
 		# are created/deleted, never edited in place.
-		if not link_endpoints_bound(project_id, l.get("source", ""), l.get("target", "")):
+		if not link_endpoints_bound(project_id, source, target):
 			continue
-		row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": l.get("source", ""), "target": l.get("target", ""), "linktype": l.get("linktype", ""), "created": 0}, None, schema_guard("objects s join objects t on t.project=s.project", "s.project=? and s.id=? and t.id=?", project_id, l.get("source", ""), l.get("target", "")))
+		row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": source, "target": target, "linktype": linktype, "created": 0}, None, schema_guard("objects s join objects t on t.project=s.project", "s.project=? and s.id=? and t.id=?", project_id, source, target))
 	return late
+
+# owner_record(project_id, owner): a replica records which member of the roster
+# owns the project, as the owner names it, so the owner-name readers
+# (project_owner_name, the project list) name the right person.
+def owner_record(project_id, owner):
+	if type(owner) == "string" and mochi.text.valid(owner, "entity"):
+		row_set("projects", "id=? and owner=0", [project_id], {"identity": owner})
+
+# members_merge(project_id, members, survivors) writes the owner's roster
+# (members_dump) into a replica's subscribers, recording each member it names
+# in survivors (a dict) for the prune. A row whose id is not an entity is
+# skipped; a name that is not a line of text is kept empty.
+def members_merge(project_id, members, survivors):
+	now = mochi.time.now()
+	for m in sequence(members):
+		if type(m) != "dict" or type(m.get("id")) != "string" or not mochi.text.valid(m["id"], "entity"):
+			continue
+		if survivors != None:
+			survivors[m["id"]] = True
+		member_write(project_id, m["id"], m.get("name"), now)
+
+# member_write(project_id, member, name, now) records one member of the owner's
+# roster on a replica, updating the name of one it holds.
+def member_write(project_id, member, name, now):
+	if type(name) != "string" or not mochi.text.valid(name, "line"):
+		name = ""
+	mochi.db.execute("insert into subscribers (project, id, name, subscribed) select ?, ?, ?, ? where exists (select 1 from projects where id=? and owner=0) on conflict (project, id) do update set name=excluded.name", project_id, member, name, now, project_id)
 
 # A value, comment or activity row lands only on an object of this project.
 def schema_value(project_id, survivors, v):
 	field = v.get("field")
 	if type(field) != "string" or not field:
 		return
-	survivors["values"][(v.get("object", ""), field)] = True
+	survivors["values"][(text(v.get("object")), field)] = True
 	if not object_bound(project_id, v.get("object", "")):
 		return
-	if value_refused(project_id, v["object"], field, v.get("value", "")):
-		return
-	row_merge("values", ["object", "field"], {"object": v["object"], "field": field, "value": v.get("value", "")}, None, schema_guard("objects", "id=?", v["object"]))
+	# A value read at the object's version lands only on a copy not past it, in
+	# the same statement: a change broadcast since the owner read the part
+	# stands (version_take). From an owner that predates versions, every value
+	# lands.
+	version = owner_version(v.get("version"))
+	guard = schema_guard("objects", "id=?", v["object"]) if version == None else schema_guard("objects", "id=? and version<=?", v["object"], version)
+	value_write(project_id, v["object"], field, v.get("value", ""), None, guard)
 
+# schema_comment(project_id, survivors, c) -> whether the comment is late: its
+# parent is a comment the replica does not hold yet, which a later part or a
+# fresh pull brings. A comment that is its own parent, or whose parent is
+# anything but a comment of the same object, is refused (comment_parent).
 def schema_comment(project_id, survivors, c):
 	comment_id = c.get("id", "")
+	if type(comment_id) != "string" or not comment_id or type(c.get("object", "")) != "string":
+		return False
 	survivors["comments"][comment_id] = True
 	# Skip a comment id that already belongs to another project's object, or
 	# that an object holds.
 	if foreign_comment(comment_id, project_id):
-		return
+		return False
 	if not object_bound(project_id, c.get("object", "")):
-		return
-	comment_merge({"id": comment_id, "object": c["object"], "parent": c.get("parent", ""), "author": c.get("author", ""), "name": c.get("name", ""), "content": c.get("content", ""), "created": c.get("created", ""), "edited": c.get("edited", 0)}, schema_guard("objects", "id=?", c["object"]))
+		return False
+	parent = comment_parent(comment_id, c["object"], c.get("parent", ""))
+	if parent == None:
+		return False
+	if parent == False:
+		return True
+	comment_merge({"id": comment_id, "object": c["object"], "parent": parent, "author": text(c.get("author")), "name": text(c.get("name")), "content": text(c.get("content")), "created": number(c.get("created")), "edited": number(c.get("edited"))}, schema_guard("objects", "id=?", c["object"]))
 	schema_attachments(project_id, survivors, comment_id, c.get("attachments"), "comment")
+	return False
+
+# comment_parent(comment_id, object_id, parent) -> the parent a comment from the
+# owner is written with: "" for none, or a comment of the same object that is
+# not the comment itself nor one of its own replies, so a thread holds no loop
+# and a delete walks no cycle; False when the parent is not held yet (a later
+# part, chunk or event may bring it); None when it can never stand - not a
+# string, the comment itself, a comment of another object, an object's id, or
+# a reply of the comment, which would close a loop.
+def comment_parent(comment_id, object_id, parent):
+	if parent == None or parent == "":
+		return ""
+	if type(parent) != "string" or parent == comment_id:
+		return None
+	row = mochi.db.row("select object from comments where id=?", parent)
+	if not row:
+		if mochi.db.exists("select 1 from objects where id=?", parent):
+			return None
+		return False
+	if row["object"] != object_id:
+		return None
+	# Walk up from the parent: a chain that reaches the comment would close a
+	# loop. None can unless some comment already names this one as its parent.
+	# Bounded by the object's comments, each visited once.
+	if not mochi.db.exists("select 1 from comments where parent=?", comment_id):
+		return parent
+	seen = {}
+	current = parent
+	for _ in range(mochi.db.row("select count(*) as count from comments where object=?", object_id)["count"] + 1):
+		if current == comment_id:
+			return None
+		if not current or current in seen:
+			break
+		seen[current] = True
+		above = mochi.db.row("select parent from comments where id=? and object=?", current, object_id)
+		current = above["parent"] if above else ""
+	return parent
 
 def schema_activity(project_id, act):
+	if not identifier(act.get("id")):
+		return
 	if not object_bound(project_id, act.get("object", "")):
 		return
 	# Activity is append-only; ignore is correct. Written while its object is
 	# held, as schema_guard writes the other rows.
 	mochi.db.execute(
 		"insert or ignore into activity (id, object, user, action, field, oldvalue, newvalue, created) select ?, ?, ?, ?, ?, ?, ?, ? where exists (select 1 from objects where id=?)",
-		act.get("id", ""), act["object"], act.get("user", ""),
-		act.get("action", ""), act.get("field", ""),
-		act.get("oldvalue", ""), act.get("newvalue", ""),
-		act.get("created", 0), act["object"]
+		act["id"], act["object"], text(act.get("user")),
+		text(act.get("action")), text(act.get("field")),
+		text(act.get("oldvalue")), text(act.get("newvalue")),
+		number(act.get("created")), act["object"]
 	)
 
 # Attachments land only on an object or comment of this project, as the kind
@@ -7391,7 +8167,10 @@ def schema_attachments(project_id, survivors, container, rows, kind):
 			survivors["attachments"][att.get("id", "")] = True
 	if not kind or not container_in_project(container, kind, project_id):
 		return
-	attachment_store(rows, project_id, container, kind)
+	# Fault point "hold/attachment": the seconds the part waits before it
+	# stores the attachments, so a flow drops the project beside it.
+	development_hold("hold/attachment")
+	attachment_store(rows, project_id, container, kind)  # attachment-ok: the project's own dump, pulled from it; container_in_project binds the container
 
 # schema_prune(project_id, survivors, held, pull) removes what a complete
 # schema did not name of what the replica held before the pull began: the
@@ -7429,17 +8208,34 @@ def schema_prune(project_id, survivors, held, pull):
 			row_remove("values", "object=? and field=? and " + permit[0], [row["object"], row["field"]] + permit[1])
 	for row in (mochi.db.rows("select id from attachments where entity!='' and ((kind='object' and object in (select id from objects where project=?)) or (kind='comment' and object in (select c.id from comments c join objects o on o.id=c.object where o.project=?)))", project_id, project_id) or []):
 		if row["id"] in held["attachments"] and row["id"] not in survivors["attachments"] and permitted():
-			attachment_delete(row["id"])
+			attachment_delete(row["id"])  # attachment-ok: a remote row of this project the project's own dump no longer lists
 	design_prune(project_id, survivors["design"], held["design"], permit)
 	for row in (mochi.db.rows("select source, target, linktype from links where project=?", project_id) or []):
 		key = (row["source"], row["target"], row["linktype"])
 		if key in held["links"] and key not in survivors["links"]:
 			row_remove("links", "project=? and source=? and target=? and linktype=? and " + permit[0], [project_id, row["source"], row["target"], row["linktype"]] + permit[1])
+	# Members who left while no member/remove reached this replica.
+	for row in (mochi.db.rows("select id from subscribers where project=?", project_id) or []):
+		if row["id"] in held["members"] and row["id"] not in survivors["members"]:
+			row_remove("subscribers", "project=? and id=? and " + permit[0], [project_id, row["id"]] + permit[1])
 
 # Send all existing project data to a new subscriber
 def send_project_data(project_id, subscriber_id):
-	h = p2p_headers(project_id, subscriber_id, "sync/batch")
+	batch_send(project_id, subscriber_id, project_batch(project_id))
 
+# batch_send(project_id, subscriber_id, chunks): the chunks of one sync batch
+# (project_batch) to one member, so a batch built once can go to many.
+def batch_send(project_id, subscriber_id, chunks):
+	h = p2p_headers(project_id, subscriber_id, "sync/batch")
+	# Fault point "fail/chunks": how many of a batch's chunks, from the first,
+	# are lost on the way.
+	for chunk in chunks[max(development("fail/chunks", 0), 0):]:
+		mochi.message.send(h, chunk)
+
+# project_batch(project_id) -> the messages of a sync batch: the whole project,
+# in chunks, each with the design, the roster (members) and the owner's
+# identity (owner).
+def project_batch(project_id):
 	# One batched read, reshaped: classes carry their fields (with options)
 	# and parents, so the subscriber can apply them top-down.
 	dump = project_dump(project_id)
@@ -7451,7 +8247,7 @@ def send_project_data(project_id, subscriber_id):
 		options_map.setdefault((o["class"], o["field"]), []).append({"id": o["id"], "name": o["name"], "colour": o["colour"], "icon": o["icon"], "rank": o["rank"]})
 	fields_map = {}
 	for f in dump["fields"]:
-		field_data = {"id": f["id"], "name": f["name"], "fieldtype": f["fieldtype"], "flags": f["flags"], "multi": f["multi"], "rank": f["rank"], "card": f["card"], "position": f["position"], "rows": f["rows"], "min": f["min"], "max": f["max"], "pattern": f["pattern"], "minlength": f["minlength"], "maxlength": f["maxlength"]}
+		field_data = {name: f[name] for name in FIELD_COLUMNS if name != "class"}
 		if (f["class"], f["id"]) in options_map:
 			field_data["options"] = options_map[(f["class"], f["id"])]
 		fields_map.setdefault(f["class"], []).append(field_data)
@@ -7467,18 +8263,23 @@ def send_project_data(project_id, subscriber_id):
 	# prunes its design against each batch, so a chunk without it would empty
 	# that subscriber's design. event_sync_batch applies the design from every
 	# chunk, and prunes against it and marks the replica populated only once
-	# every chunk of the sync has landed.
+	# every chunk of the sync has landed. The roster travels the same way.
 	chunks = batch_chunks(dump["objects"], dump["links"])
 	sync = mochi.uid()
+	owner = get_owner_identity(project_id)
+	messages = []
 	for index, chunk in enumerate(chunks):
-		mochi.message.send(h, {
+		messages.append({
 			"project": project_id,
+			"owner": owner,
 			"classes": classes,
 			"views": dump["views"],
+			"members": dump["members"],
 			"objects": chunk["objects"],
 			"links": chunk["links"],
 			"chunk": batch_chunk(sync, index, len(chunks)),
 		})
+	return messages
 
 # batch_fragments(obj) -> [(fragment, rows, bytes)]: an object of project_dump
 # cut into pieces of at most SCHEMA_ROWS rows and about SCHEMA_BYTES bytes, each
@@ -7487,7 +8288,7 @@ def send_project_data(project_id, subscriber_id):
 # every piece onto the one object. Attachments stay behind: a batch never
 # applied them, and the schema carries them.
 def batch_fragments(obj):
-	base = {"id": obj["id"], "class": obj["class"], "number": obj["number"], "parent": obj["parent"], "rank": obj["rank"], "created": obj["created"], "updated": obj["updated"]}
+	base = {"id": obj["id"], "class": obj["class"], "number": obj["number"], "parent": obj["parent"], "rank": obj["rank"], "created": obj["created"], "updated": obj["updated"], "version": obj["version"]}
 	items = []
 	values = obj.get("values") or {}
 	for field in values:
@@ -7500,8 +8301,9 @@ def batch_fragments(obj):
 	current = dict(base)
 	rows = 1
 	size = 64
+	most = development("schema/rows", SCHEMA_ROWS)
 	for kind, item, cost in items:
-		if rows > 1 and (rows >= SCHEMA_ROWS or size + cost > SCHEMA_BYTES):
+		if rows > 1 and (rows >= most or size + cost > SCHEMA_BYTES):
 			fragments.append((current, rows, size))
 			current = dict(base)
 			rows = 1
@@ -7523,9 +8325,10 @@ def batch_chunks(objects, links):
 	current = []
 	rows = 0
 	size = 0
+	most = development("schema/rows", SCHEMA_ROWS)
 	for obj in objects:
 		for fragment, fragment_rows, fragment_size in batch_fragments(obj):
-			if current and (rows + fragment_rows > SCHEMA_ROWS or size + fragment_size > SCHEMA_BYTES):
+			if current and (rows + fragment_rows > most or size + fragment_size > SCHEMA_BYTES):
 				chunks.append({"objects": current, "links": []})
 				current = []
 				rows = 0
@@ -7541,7 +8344,7 @@ def batch_chunks(objects, links):
 	rows = {}
 	for obj in objects:
 		rows[obj["id"]] = batch_fragments({k: obj[k] for k in obj if k not in ["values", "comments", "activity", "attachments"]})[0][0]
-	step = SCHEMA_ROWS // 3 or 1
+	step = most // 3 or 1
 	for start in range(0, len(links), step):
 		chunk = links[start:start + step]
 		ends = {}
@@ -7603,7 +8406,9 @@ def event_subscribe(e):
 		return
 
 	subscriber_id = e.header("from")
-	if not mochi.text.valid(subscriber_id, "entity"):
+	# The owner's own identity is no member: its row anchors the owner's name,
+	# which a subscribe from it would rewrite (event_unsubscribe refuses it too).
+	if not mochi.text.valid(subscriber_id, "entity") or subscriber_id == get_owner_identity(project_id):
 		return
 
 	# Check subscriber has at least view access
@@ -7615,6 +8420,7 @@ def event_subscribe(e):
 		return
 
 	now = mochi.time.now()
+	existing = mochi.db.row("select name, sent from subscribers where project=? and id=?", project_id, subscriber_id)
 	row_merge("subscribers", ["project", "id"], {"project": project_id, "id": subscriber_id, "name": name, "subscribed": now})
 	# Record them for replay now rather than waiting for the next broadcast to
 	# do it, so a gap opening before that can still be healed.
@@ -7627,8 +8433,22 @@ def event_subscribe(e):
 	if fingerprint:
 		mochi.websocket.write(fingerprint, {"type": "project/update", "project": project_id})
 
-	# Sync all existing project data to the new subscriber
-	send_project_data(project_id, subscriber_id)
+	# The other members hold the roster too: a new member, or a new name.
+	if not existing or existing["name"] != name:
+		broadcast_event(project_id, "member/add", {"project": project_id, "id": subscriber_id, "name": name})
+
+	# Sync all existing project data to a new subscriber, or to one last sent it
+	# longer ago than snapshot_seconds: each subscribe reads and queues the
+	# whole project, so a member repeating the event would otherwise have it
+	# read and sent again each time. A replica that needs it sooner pulls the
+	# schema's parts itself, which are bounded and checked part by part.
+	if not existing or now - (existing["sent"] or 0) >= snapshot_seconds:
+		row_set("subscribers", "project=? and id=?", [project_id, subscriber_id], {"sent": now})
+		send_project_data(project_id, subscriber_id)
+
+# snapshot_seconds: the shortest time between two whole-project snapshots
+# event_subscribe sends one subscriber.
+snapshot_seconds = 3600
 
 # Handle unsubscribe event from a remote user
 def event_unsubscribe(e):
@@ -7639,17 +8459,22 @@ def event_unsubscribe(e):
 		return
 
 	subscriber_id = e.header("from")
+	# The owner's own identity is no member to remove: its row anchors the
+	# owner's name, and a message it sent itself (a stale-subscription notice
+	# from its own sync batch) would otherwise take it off the roster.
+	if not mochi.text.valid(subscriber_id, "entity") or subscriber_id == get_owner_identity(project_id):
+		return
 
-	# Clean up watchers created by this subscriber
-	row_remove("watchers", "user=? and object in (select id from objects where project=?)", [subscriber_id, project_id])
-	# Clean up activity records by this subscriber
-	mochi.db.execute("delete from activity where user=? and object in (select id from objects where project=?)", subscriber_id, project_id)
-
-	# Remove subscriber. Dropped from the fan-out list, and from replay: core
-	# keeps a record for resync, and without this an ex-member could keep
-	# pulling events created after they left.
-	row_remove("subscribers", "project=? and id=?", [project_id, subscriber_id])
-	mochi.broadcast.subscriber.remove(project_id, subscriber_id)
+	# Their watcher rows, their subscriber row and core's replay record go;
+	# their activity stays, the project's history (subscriber_remove). Core's
+	# replay record goes even when the row went earlier; a sender who holds no
+	# row changes nothing else, so a stranger cannot touch the project's
+	# timestamp or tell the members of a removal that never happened.
+	member = mochi.db.exists("select 1 from subscribers where project=? and id=?", project_id, subscriber_id)
+	subscriber_remove(project_id, subscriber_id)
+	if not member:
+		return
+	broadcast_event(project_id, "member/remove", {"project": project_id, "id": subscriber_id})
 	# Update project timestamp
 	row_set("projects", "id=?", [project_id], {"updated": mochi.time.now()})
 	# Send websocket notification
@@ -7687,19 +8512,60 @@ def event_access_revoke(e):
 
 	# purge_project clears the attachments, object and comment alike.
 	purge_project(project_id)
+
+# A member joined the owner's project, or was renamed: the replica's copy of the
+# roster (members_dump) takes them, for its people list, owner name and member
+# avatars.
+def event_member_add(e):
+	project_id = verify_subscription(e)
+	if not project_id:
+		return
+	member = e.content("id")
+	if type(member) != "string" or not mochi.text.valid(member, "entity"):
+		return
+	member_write(project_id, member, e.content("name"), mochi.time.now())
+	fp = mochi.entity.fingerprint(project_id)
+	if fp:
+		mochi.websocket.write(fp, {"type": "project/update", "project": project_id})
+
+# A member left the owner's project, or lost access to it.
+def event_member_remove(e):
+	project_id = verify_subscription(e)
+	if not project_id:
+		return
+	member = e.content("id")
+	if type(member) != "string" or not mochi.text.valid(member, "entity"):
+		return
+	row_remove("subscribers", "project=? and id=?", [project_id, member])
+	fp = mochi.entity.fingerprint(project_id)
+	if fp:
+		mochi.websocket.write(fp, {"type": "project/update", "project": project_id})
 # ============================================================================
 # Content Sync Event Handlers (received by subscribers)
 # ============================================================================
 
-# sync_element: is this batch element a dict carrying every key? A peer chooses
-# each element's shape, and a raised subscript ends the whole handler,
-# truncating the batch.
-# sequence(value): a peer-supplied sequence, or empty. Iterating a string
-# yields its characters and a dict its keys, both of which reach the element
-# checks looking like data; an int aborts the handler outright. Both list and
-# tuple, because core decodes a wire array to a tuple.
+# sequence(value): a peer-supplied sequence, or empty. Iterating a string or
+# an int raises, ending the handler, and a dict yields its keys, which reach
+# the element checks looking like data. Both list and tuple, because core
+# decodes a wire array to a tuple.
 def sequence(value):
 	return value if type(value) in ["list", "tuple"] else []
+
+# text(value, default="") -> value when it is a string, else default.
+def text(value, default=""):
+	return value if type(value) == "string" else default
+
+# number(value, default=0) -> value as a whole number: an integer, or a float
+# with no fraction (a JSON round trip turns one into the other), within what a
+# column binds; else default.
+def number(value, default=0):
+	if type(value) == "float":
+		if value != value or value <= -1000000000000000 or value >= 1000000000000000 or value != int(value):
+			return default
+		return int(value)
+	if type(value) == "int" and value > -1000000000000000 and value < 1000000000000000:
+		return value
+	return default
 
 # sync_design(e): the design tables of a sync/batch in event_schema's flat
 # shape, so one reconciliation serves the resync dump and the batch alike.
@@ -7713,8 +8579,11 @@ def sync_design(e):
 		for f in sequence(t.get("fields")):
 			if not sync_element(f, ["id", "name", "fieldtype"]):
 				continue
-			field = {"class": t["id"], "id": f["id"], "name": f["name"], "fieldtype": f["fieldtype"], "flags": f.get("flags", ""), "multi": f.get("multi", 0), "rank": f.get("rank", 0), "card": f.get("card", ""), "position": f.get("position", ""), "rows": f.get("rows", 0)}
-			field.update(field_limits(f))
+			# Every column (FIELD_COLUMNS), reduced to its type in design_merge
+			# (field_row).
+			field = dict(f)
+			field["class"] = t["id"]
+			field.pop("options", None)
 			schema["fields"].append(field)
 			for o in sequence(f.get("options")):
 				if not sync_element(o, ["id", "name"]):
@@ -7723,9 +8592,12 @@ def sync_design(e):
 	for v in sequence(e.content("views")):
 		if not sync_element(v, ["id", "name", "viewtype"]):
 			continue
-		schema["views"].append({"id": v["id"], "name": v["name"], "viewtype": v["viewtype"], "filter": v.get("filter", ""), "columns": v.get("columns", ""), "rows": v.get("rows", ""), "sort": v.get("sort", ""), "direction": v.get("direction", ""), "rank": v.get("rank", 0), "border": v.get("border", ""), "fields": v.get("fields", ""), "classes": v.get("classes", "")})
+		schema["views"].append({"id": v["id"], "name": v["name"], "viewtype": v["viewtype"], "filter": v.get("filter", ""), "columns": v.get("columns", ""), "rows": v.get("rows", ""), "sort": v.get("sort", ""), "direction": v.get("direction", ""), "rank": v.get("rank", 0), "border": v.get("border", ""), "show": v.get("show", ""), "fields": v.get("fields", ""), "classes": v.get("classes", "")})
 	return schema
 
+# sync_element: is this batch element a dict carrying every key? A peer chooses
+# each element's shape, and a raised subscript ends the whole handler,
+# truncating the batch.
 def sync_element(item, keys):
 	if type(item) != "dict":
 		return False
@@ -7751,12 +8623,19 @@ def event_sync_batch(e):
 	now = mochi.time.now()
 
 	# The batch is the owner's whole design: apply it, and once the sync is
-	# complete, drop what it no longer names (a design-replacing import).
+	# complete, drop what it no longer names (a design-replacing import). The
+	# roster and the owner's identity likewise.
 	schema = sync_design(e)
 	design_merge(project_id, schema)
+	owner_record(project_id, e.content("owner"))
+	members = e.content("members")
+	named = {}
+	members_merge(project_id, members, named)
+	# Comments whose parent this chunk does not bring, nor the replica hold
+	late = False
 	# Process objects
 	for obj in sequence(e.content("objects")):
-		if not sync_element(obj, ["id"]):
+		if not sync_element(obj, ["id"]) or not identifier(obj["id"]):
 			continue
 		# Never adopt/reassign an object that already belongs to another
 		# project, or an id a comment holds - a hijacking owner's batch could
@@ -7765,41 +8644,77 @@ def event_sync_batch(e):
 		# foreign_object guard).
 		if foreign_object(obj["id"], project_id):
 			continue
+		# The object's version (version_take): a copy of an object the batch
+		# carries at a later version takes its row, and its values only while
+		# no later change has reached it first. From an owner that predates
+		# versions, an object held already keeps its row.
+		version = owner_version(obj.get("version"))
+		row = {"id": obj["id"], "project": project_id, "class": text(obj.get("class")), "number": number(obj.get("number")), "parent": text(obj.get("parent")), "rank": rank_copy(obj.get("rank")), "created": number(obj.get("created"), now), "updated": number(obj.get("updated"), now), "version": version or 0}
 		if not mochi.db.exists("select 1 from objects where id=?", obj["id"]):
-			object_merge({"id": obj["id"], "project": project_id, "class": obj.get("class", ""), "number": obj.get("number", 0), "parent": obj.get("parent", ""), "rank": obj.get("rank", 0), "created": obj.get("created", now), "updated": obj.get("updated", now)})
-		# Values
+			# A class the replica does not hold would fail the row's foreign
+			# key and abort the batch; the pull below brings both.
+			if not schema_class(project_id, row["class"]):
+				late = True
+				continue
+			object_merge(row)
+		elif version != None and schema_class(project_id, row["class"]):
+			row_set("objects", "id=? and project=? and version<?", [obj["id"], project_id, version], {k: row[k] for k in row if k not in ["id", "project"]})
+		# Values, each through the replica's value writer (value_write)
 		values = obj.get("values")
-		if values:
+		if type(values) == "dict" and values and (version == None or mochi.db.exists("select 1 from objects where id=? and project=? and version<=?", obj["id"], project_id, version)):
 			for field, value in values.items():
-				value_merge(obj["id"], field, value)
-		# Comments
+				value_write(project_id, obj["id"], field, value)
+		# Comments, each under a parent the replica holds (comment_parent). A
+		# reply the batch carries before the comment it answers waits for the
+		# next pass over the object's comments; one whose parent is in another
+		# chunk, or nowhere, waits for a resync.
+		pending = []
 		for c in sequence(obj.get("comments")):
-			if not sync_element(c, ["id"]):
+			if not sync_element(c, ["id"]) or type(c["id"]) != "string":
 				continue
 			# Skip a comment id already owned by another project's object, or
 			# held by an object.
 			if foreign_comment(c["id"], project_id):
 				continue
 			if not mochi.db.exists("select 1 from comments where id=?", c["id"]):
-				comment_merge({"id": c["id"], "object": obj["id"], "parent": c.get("parent", ""), "author": c.get("author", ""), "name": c.get("name", ""), "content": c.get("content", ""), "created": c.get("created", now), "edited": c.get("edited", 0)})
+				pending.append(c)
+		for _ in range(len(pending) + 1):
+			if not pending or not object_bound(project_id, obj["id"]):
+				break
+			later = []
+			for c in pending:
+				parent = comment_parent(c["id"], obj["id"], c.get("parent", ""))
+				if parent == False:
+					later.append(c)
+				elif parent != None:
+					comment_merge({"id": c["id"], "object": obj["id"], "parent": parent, "author": text(c.get("author")), "name": text(c.get("name")), "content": text(c.get("content")), "created": number(c.get("created")) or now, "edited": number(c.get("edited"))})
+			if len(later) == len(pending):
+				late = True
+				break
+			pending = later
 		# Activity history
 		for act in sequence(obj.get("activity")):
-			if not sync_element(act, ["id"]):
+			if not sync_element(act, ["id"]) or not identifier(act["id"]):
+				continue
+			if not mochi.db.exists("select 1 from objects where id=? and project=?", obj["id"], project_id):
 				continue
 			mochi.db.execute(
 				"insert or ignore into activity (id, object, user, action, field, oldvalue, newvalue, created) values (?, ?, ?, ?, ?, ?, ?, ?)",
-				act["id"], obj["id"], act.get("user", ""), act.get("action", ""),
-				act.get("field", ""), act.get("oldvalue", ""), act.get("newvalue", ""),
-				act.get("created", now)
+				act["id"], obj["id"], text(act.get("user")), text(act.get("action")),
+				text(act.get("field")), text(act.get("oldvalue")), text(act.get("newvalue")),
+				number(act.get("created"), now)
 			)
 
 	# Process links
 	for l in sequence(e.content("links")):
 		if not sync_element(l, ["source", "target"]):
 			continue
-		if not link_endpoints_bound(project_id, l["source"], l["target"]):
+		if not link_endpoints_bound(project_id, text(l["source"]), text(l["target"])):
 			continue
-		row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": l["source"], "target": l["target"], "linktype": l.get("linktype", "relates"), "created": now})
+		linktype = l.get("linktype")
+		if linktype not in ["blocks", "relates", "duplicates"]:
+			linktype = "relates"
+		row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": l["source"], "target": l["target"], "linktype": linktype, "created": number(l.get("created")) or now})
 
 	# Once every chunk of the sync has landed, whatever order they arrived in:
 	# drop the design rows the batch no longer names, and mark the
@@ -7808,7 +8723,14 @@ def event_sync_batch(e):
 	# after a design change take that change away again.
 	if batch_complete(project_id, e.content("chunk")):
 		design_prune(project_id, schema)
+		# Members the owner's roster no longer names, when it carries one
+		if type(members) in ("list", "tuple"):
+			for row in mochi.db.rows("select id from subscribers where project=?", project_id) or []:
+				if row["id"] not in named:
+					row_remove("subscribers", "project=? and id=?", [project_id, row["id"]])
 		row_set("projects", "id=? and owner=0", [project_id], {"populated": 1})
+	if late:
+		request_resync(project_id)
 	# Notify UI
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
@@ -7833,11 +8755,19 @@ def event_design_replace(e):
 # project we no longer hold: subscribe writes the local row before notifying the
 # owner, so a missing row is always a stale roster entry. Headers invert:
 # from=project, to=this member.
+#
+# A project this user owns is no stale subscription: a message from it to one of
+# this user's identities (the owner's own, which a direct send delivers back
+# here) is the owner's own traffic, and an unsubscribe would take the owner off
+# its own roster.
 def unsubscribe_stale(e):
 	project_id = e.header("from")
 	member_id = e.header("to")
-	if project_id and member_id:
-		mochi.message.send(p2p_headers(member_id, project_id, "unsubscribe"), {})
+	if not project_id or not member_id:
+		return
+	if mochi.db.exists("select 1 from projects where id=? and owner=1", project_id):
+		return
+	mochi.message.send(p2p_headers(member_id, project_id, "unsubscribe"), {})
 
 def verify_subscription(e):
 	# Broadcasts are sent from the project entity itself (broadcast_event uses
@@ -7890,6 +8820,8 @@ def event_object_create(e):
 	if foreign_object(object_id, project_id):
 		return
 	class_id = e.content("class") or ""
+	if type(class_id) != "string":
+		return
 	# Skip when the class isn't local yet — objects(project,class) FK would
 	# otherwise abort the handler. Happens when the owner adds a new class
 	# (or option-value, etc.) after the subscriber's last sync; resync
@@ -7897,17 +8829,20 @@ def event_object_create(e):
 	if class_id and not mochi.db.exists("select 1 from classes where project=? and id=?", project_id, class_id):
 		request_resync(project_id)
 		return
+	version = owner_version(e.content("version"))
 	if not mochi.db.exists("select 1 from objects where id=?", object_id):
-		object_merge({"id": object_id, "project": project_id, "class": class_id, "number": e.content("number") or 0, "parent": e.content("parent") or "", "rank": e.content("rank") or 0, "created": e.content("created") or mochi.time.now(), "updated": e.content("updated") or mochi.time.now()})
+		# Each column in its type, or its default: one of another type would
+		# have the whole row refused (flat) and the object lost.
+		parent = e.content("parent")
+		object_merge({"id": object_id, "project": project_id, "class": class_id, "number": number(e.content("number")), "parent": parent if type(parent) == "string" else "", "rank": rank_copy(e.content("rank")), "created": number(e.content("created")) or mochi.time.now(), "updated": number(e.content("updated")) or mochi.time.now(), "version": version or 0})
 	# Store field values included in the broadcast - only for an object that
 	# belongs to this project (the create above no-ops on a pre-existing id,
-	# which could be a foreign object).
+	# which could be a foreign object), and not over a later change of it that
+	# landed first.
 	values = e.content("values") or {}
-	if values and mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
+	if type(values) == "dict" and values and mochi.db.exists("select 1 from objects where id=? and project=? and version<=?", object_id, project_id, version or 0):
 		for field, value in values.items():
-			if value_refused(project_id, object_id, field, value):
-				continue
-			value_merge(object_id, field, value)
+			value_write(project_id, object_id, field, value)
 	user = e.content("user") or ""
 	# Activity history arrives separately via the activity/log broadcast,
 	# so we don't insert a local row here (it would have a different UID
@@ -7918,7 +8853,7 @@ def event_object_create(e):
 	# Auto-watch creator locally (safety net for when forward_to_owner response is lost)
 	local_id = e.header("to")
 	if user and user == local_id:
-		row_merge("watchers", ["object", "user"], {"object": object_id, "user": local_id, "created": e.content("created") or mochi.time.now()})
+		row_merge("watchers", ["object", "user"], {"object": object_id, "user": local_id, "created": number(e.content("created")) or mochi.time.now()})
 	# Notify local user about new object
 	if local_id and local_id != user:
 		project = get_project(project_id)
@@ -7926,9 +8861,7 @@ def event_object_create(e):
 			obj = mochi.db.row("select number, class from objects where id=?", object_id)
 			if obj:
 				title = get_object_display(project, obj, object_id)
-				fp2 = mochi.entity.fingerprint(project_id)
-				url = "/projects/" + fp2 + "/" + object_id if fp2 else "/projects"
-				notify("update/created", project_id, title, mochi.app.label("notifications.body.created"), url, event_id="update/created:" + object_id)
+				notify("update/created", object_id, title, mochi.app.label("notifications.body.created"), object_url(project_id, object_id), "update/created:" + object_id, project["name"])
 
 # Object updated
 def event_object_update(e):
@@ -7946,33 +8879,47 @@ def event_object_update(e):
 		request_resync(project_id)
 		return
 
-	# LWW gate: drop events whose `updated` is no newer than the local
-	# row's. Concurrent reparenting / reclass on the same object from
-	# different subscriber hosts converge on the higher timestamp.
-	# Backwards-compatible with senders that don't yet include `updated`.
+	# The owner's version of the object for the change (version_take): one no
+	# newer than this copy's, which a later change or a pull has reached, is
+	# dropped. The events of one change carry one version, so a copy at it takes
+	# them all. From an owner that predates versions, events are ordered by the
+	# owner's time instead, an update no newer than the copy's dropped.
 	now = mochi.time.now()
+	version = owner_version(e.content("version"))
 	incoming = str(e.content("updated", "0"))
 	if mochi.text.valid(incoming, "integer"):
 		incoming = int(incoming)
 	else:
 		incoming = 0
-	if incoming:
-		local = mochi.db.row("select updated from objects where id=? and project=?", object_id, project_id)
+	local = mochi.db.row("select updated, version from objects where id=? and project=?", object_id, project_id)
+	if version != None:
+		if local and (local["version"] or 0) > version:
+			return
+	elif incoming:
 		if local and local["updated"] and incoming <= local["updated"]:
 			return
 
+	# A class not held here yet, from a class event that has not landed, would
+	# fail the write's foreign key and lose the update; the resync brings both.
 	class_id = e.content("class")
+	if class_id and not mochi.db.exists("select 1 from classes where project=? and id=?", project_id, class_id):
+		request_resync(project_id)
+		return
+	# No rank: an owner sends a move's keys in object/ranks, which checks each,
+	# and no owner since that event's introduction has sent one here.
 	parent = e.content("parent")
-	rank = e.content("rank")
 	updates = {"updated": incoming if incoming else now}
 	if class_id:
 		updates["class"] = class_id
 	if parent != None:
 		updates["parent"] = parent
-	if rank != None:
-		updates["rank"] = rank
-	# Guard on project so a subscription to one project can't mutate another's object.
-	if mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
+	# Guard on project so a subscription to one project can't mutate another's
+	# object, and on the version in the same statement, so an answer landing
+	# since the read is not undone.
+	if version != None:
+		updates["version"] = version
+		row_set("objects", "id=? and project=? and version<=?", [object_id, project_id, version], updates)
+	elif mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
 		object_set(object_id, updates)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
@@ -7982,25 +8929,83 @@ def event_object_update(e):
 		user = e.content("user") or ""
 		local_id = e.header("to")
 		if local_id:
-			notify_watchers(object_id, project_id, local_id, user, mochi.app.label("notifications.body.updated"))
+			notify_watchers(object_id, project_id, local_id, user, mochi.app.label("notifications.body.updated"), occurrence(version, incoming))
 
-# Batched rank update from a move, applied under the same subscription check and
-# websocket notice as object/update. No LWW gate: ranks come from the owner's
-# authoritative renumber, and the next move re-broadcasts the scope.
+# owner_time(value) -> int or None: an owner's updated time as an event or an
+# answer carries it, an integer or its string; None for anything else.
+def owner_time(value):
+	value = str(value) if value != None else ""
+	return int(value) if mochi.text.valid(value, "integer") else None
+
+# owner_version(value) -> int or None: an object's version as an owner's event
+# or answer carries it (version_take), an integer or its string; None from an
+# owner that predates versions, whose changes are ordered by its time instead.
+def owner_version(value):
+	return owner_time(value)
+
+# ranks_apply(project_id, ranks, time=None, answer=False, handle=None) ->
+# (whether any, whether one names an object this copy lacks): write the owner's
+# keys, a list of {id, rank, version}, to the project's objects they name, with
+# the owner's updated time on the one the move changed. An object the owner
+# only re-keyed keeps its time. A key no owner mints, one not canonical or past
+# RANK_LENGTH, is skipped, as object_replicate takes only a canonical one. An
+# entry with its object's version is skipped when the copy's version is past
+# it: an answer can land after the broadcast of a later change, a re-key
+# included, and would put it back. With answer, the entries of the owner's
+# answer to a forwarded move, the version is kept only when it is the next
+# after the copy's (answer_claim). An entry from an owner that predates
+# versions is skipped when the copy's time for its object is later than the
+# owner's for the key, the entry's own or the move's (time).
+# The caller pulls the project for an object this copy does not hold, as
+# values/update does. Within a transaction (handle) every read and write goes
+# through it.
+def ranks_apply(project_id, ranks, time=None, answer=False, handle=None):
+	database = handle or mochi.db
+	if type(ranks) not in ("list", "tuple") or not ranks:
+		return False, False
+	missing = False
+	for r in ranks:
+		if type(r) != "dict":
+			continue
+		obj_id = r.get("id")
+		rank = r.get("rank")
+		if type(obj_id) != "string" or not obj_id or not rank_valid(rank):
+			continue
+		local = database.row("select updated, version from objects where id=? and project=?", obj_id, project_id)
+		if not local:
+			missing = True
+			continue
+		updated = owner_time(r.get("updated"))
+		version = owner_version(r.get("version"))
+		changes = {"rank": rank}
+		if updated:
+			changes["updated"] = updated
+		if version != None:
+			held = local["version"] or 0
+			if held > version:
+				continue
+			if not answer or held >= version - 1:
+				changes["version"] = version
+			row_set("objects", "id=? and project=? and version=?", [obj_id, project_id, held], changes, handle)
+			continue
+		since = updated or time
+		if since and (local["updated"] or 0) > since:
+			continue
+		object_set(obj_id, changes, handle)
+	return True, missing
+
+# The keys a move wrote, applied under the same subscription check and websocket
+# notice as object/update, each unless this copy holds a later change of its
+# object (ranks_apply).
 def event_object_ranks(e):
 	project_id = verify_subscription(e)
 	if not project_id:
 		return
-	ranks = e.content("ranks") or []
-	if not ranks:
+	applied, missing = ranks_apply(project_id, e.content("ranks"), owner_time(e.content("updated")))
+	if missing:
+		request_resync(project_id)
+	if not applied:
 		return
-	now = mochi.time.now()
-	for r in ranks:
-		obj_id = r.get("id")
-		rank = r.get("rank")
-		if obj_id and rank != None:
-			if mochi.db.exists("select 1 from objects where id=? and project=?", obj_id, project_id):
-				object_set(obj_id, {"rank": rank, "updated": now})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "object/ranks", "project": project_id})
@@ -8023,7 +9028,7 @@ def event_object_delete(e):
 	user = e.content("user") or ""
 	local_id = e.header("to")
 	if local_id:
-		notify_watchers(object_id, project_id, local_id, user, mochi.app.label("notifications.body.deleted"))
+		notify_watchers(object_id, project_id, local_id, user, mochi.app.label("notifications.body.deleted"), "deleted")
 	delete_object_local(project_id, object_id)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
@@ -8038,7 +9043,7 @@ def event_values_update(e):
 	if not object_id:
 		return
 	values = e.content("values")
-	if not values:
+	if type(values) != "dict" or not values or type(object_id) != "string":
 		return
 	# Skip when the referenced object isn't local yet. The values.object FK
 	# would otherwise abort the handler and the update would be lost
@@ -8047,12 +9052,29 @@ def event_values_update(e):
 	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
 		request_resync(project_id)
 		return
+	# The owner's time for the change, as object/update and object/ranks carry
+	# it: this server's own would run ahead of the owner's after a change that
+	# wrote no key. An owner that predates sending it leaves the copy's time as
+	# it was. With the object's version, the values are written only when the
+	# copy's is not past it (event_object_update), the version kept with them in
+	# one transaction, so an answer landing beside them does not interleave.
+	updated = owner_time(e.content("updated"))
+	version = owner_version(e.content("version"))
+	handle = mochi.db.transaction() if version != None else None
+	if handle:
+		changes = {"version": version}
+		if updated:
+			changes["updated"] = updated
+		row_set("objects", "id=? and project=? and version<=?", [object_id, project_id, version], changes, handle)
+		if not handle.exists("select 1 from objects where id=? and project=? and version=?", object_id, project_id, version):
+			handle.rollback()
+			return
 	for field in values:
-		if value_refused(project_id, object_id, field, values[field]):
-			continue
-		value_merge(object_id, field, values[field])
-	if mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
-		object_set(object_id, {"updated": mochi.time.now()})
+		value_write(project_id, object_id, field, values[field], handle)
+	if handle:
+		handle.commit()
+	elif updated and mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
+		object_set(object_id, {"updated": updated})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "values/update", "project": project_id, "id": object_id})
@@ -8072,18 +9094,11 @@ def event_values_update(e):
 							project_id, obj_row["class"], field)
 						if field_row and field_row["fieldtype"] == "user":
 							assigned = True
-							project = get_project(project_id)
-							if project:
-								obj = mochi.db.row("select number, class from objects where id=?", object_id)
-								if obj:
-									title = get_object_display(project, obj, object_id)
-									fp2 = mochi.entity.fingerprint(project_id)
-									url = "/projects/" + fp2 + "/" + object_id if fp2 else "/projects"
-									notify("assignment", project_id, title, mochi.app.label("notifications.body.assigned_to_you"), url, event_id="assignment:" + object_id + ":" + local_id)
+							notify_assigned(project_id, object_id, local_id, occurrence(version, updated))
 							# Auto-watch on assignment
 							row_merge("watchers", ["object", "user"], {"object": object_id, "user": local_id, "created": mochi.time.now()})
 			if not assigned:
-				notify_watchers(object_id, project_id, local_id, user, mochi.app.label("notifications.body.updated"))
+				notify_watchers(object_id, project_id, local_id, user, mochi.app.label("notifications.body.updated"), occurrence(version, updated))
 
 # Activity row replicated from owner — insert with the same UID so the
 # activity table converges across hosts. If the referenced object isn't
@@ -8095,7 +9110,10 @@ def event_activity_log(e):
 		return
 	activity_id = e.content("id")
 	object_id = e.content("object")
-	if not activity_id or not object_id:
+	# Each column is reduced to its type before it is bound: a list is spread
+	# over the placeholders after it, so an id that is one would bind its second
+	# entry as the object, another project's.
+	if not identifier(activity_id) or type(object_id) != "string" or not object_id:
 		return
 	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
 		request_resync(project_id)
@@ -8107,9 +9125,9 @@ def event_activity_log(e):
 		created = int(created)
 	mochi.db.execute(
 		"insert or ignore into activity (id, object, user, action, field, oldvalue, newvalue, created) values (?, ?, ?, ?, ?, ?, ?, ?)",
-		activity_id, object_id, e.content("user") or "",
-		e.content("action") or "", e.content("field") or "",
-		e.content("oldvalue") or "", e.content("newvalue") or "",
+		activity_id, object_id, text(e.content("user")),
+		text(e.content("action")), text(e.content("field")),
+		text(e.content("oldvalue")), text(e.content("newvalue")),
 		created
 	)
 	fp = mochi.entity.fingerprint(project_id)
@@ -8166,10 +9184,17 @@ def event_comment_submit(e):
 	# sender's own comment on this object: a redelivery after a failure past
 	# the insert, which carries on with what follows rather than leave the
 	# comment unannounced.
-	landed = mochi.db.row("select object, author from comments where id=?", comment_id)
+	landed = mochi.db.row("select object, author, parent, name, content, created from comments where id=?", comment_id)
 	if landed:
 		if landed["object"] != object_id or landed["author"] != sender:
 			return
+		# The redelivery carries on with the comment as it landed, not as this
+		# frame words it: told to watchers and read for mentions, the frame's
+		# text would name people the stored comment never named and rewrite the
+		# notices its first delivery sent.
+		parent = landed["parent"]
+		name = landed["name"]
+		content = landed["content"]
 	elif identifier_held(comment_id):
 		return
 	else:
@@ -8190,55 +9215,17 @@ def event_comment_submit(e):
 	comment_event = {
 		"project": project_id, "object": object_id, "id": comment_id,
 		"parent": parent, "author": sender, "name": name,
-		"content": content.strip(), "created": now, "user": sender
+		"content": content.strip(), "created": landed["created"] if landed else now, "user": sender
 	}
 	if attachments:
 		comment_event["attachments"] = attachments
 	broadcast_event(project_id, "comment/create", comment_event, exclude=sender)
 	# Notify watchers
 	owner_id = get_owner_identity(project_id)
-	excerpt = content.strip()[:80]
-	notify_watchers(object_id, project_id, owner_id, sender, name + ": " + excerpt)
-
-# Attachment submitted by subscriber
-def event_attachment_submit(e):
-	project_id = e.header("to")
-	project = mochi.db.row("select * from projects where id=? and owner=1", project_id)
-	if not project:
-		return
-	sender = e.header("from")
-	if not sender or not check_project_access(sender, project_id, "write"):
-		return
-	object_id = e.content("object")
-	if type(object_id) != "string" or not object_id:
-		return
-	if not mochi.db.row("select id from objects where id=? and project=?", object_id, project_id):
-		return
-	now = mochi.time.now()
-	object_set(object_id, {"updated": now})
-	# Store the legacy metadata-only submission (subscribers not yet on the
-	# push flow) and take the bytes in from the sender while it is online.
-	# Activity is logged from the rows the store accepted, not from a list of
-	# names the sender chose: the store is capped, a name list was not.
-	held = {}
-	for att in attachment_list(object_id, project_id) or []:
-		held[att["id"]] = True
-	attachments = e.content("attachments") or []
-	if attachments:
-		attachment_accept(attachments, sender, object_id, project_id)
-	for att in attachment_list(object_id, project_id) or []:
-		if att["id"] not in held:
-			log_activity(object_id, sender, "attached", "", "", att["name"])
-	# Broadcast to other subscribers with attachment metadata
-	if attachments:
-		broadcast_event(project_id, "attachment/add", {
-			"project": project_id, "object": object_id,
-			"attachments": attachments
-		}, exclude=sender)
-	# Send WebSocket notification to owner for real-time UI updates
-	fp = mochi.entity.fingerprint(project_id)
-	if fp:
-		mochi.websocket.write(fp, {"type": "attachment/create", "project": project_id, "object": object_id})
+	notify_watchers(object_id, project_id, owner_id, sender, comment_body(name, content), "comment:" + comment_id)
+	# A member's comment can name someone too, as the owner's can, by the ids
+	# its client lists where it lists them.
+	notify_mentions(object_id, project_id, content, sender, name, comment_id, mentions_input(e.content("mentions")), landed != None)
 
 # Attachment metadata received from owner
 def event_attachment_add(e):
@@ -8249,7 +9236,7 @@ def event_attachment_add(e):
 	attachments = e.content("attachments") or []
 	# Only attach to an object that belongs to this project.
 	if attachments and object_id and mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
-		attachment_store(attachments, e.header("from"), object_id)
+		attachment_store(attachments, e.header("from"), object_id)  # attachment-ok: verify_subscription holds the sender to the project, and the object is the project's
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "attachment/create", "project": project_id, "object": object_id})
@@ -8263,7 +9250,7 @@ def event_attachment_remove(e):
 	# Bind the attachment to an object/comment in this project before deleting
 	# so a colliding id can't reach another project's attachment.
 	if attachment_id and attachment_in_project(attachment_id, project_id):
-		attachment_delete(attachment_id)
+		attachment_delete(attachment_id)  # attachment-ok: verify_subscription holds the sender to the project, and the attachment is bound to it
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "attachment/delete", "project": project_id, "attachment": attachment_id})
@@ -8281,11 +9268,20 @@ def event_comment_create(e):
 		return
 	# Skip when the comment's object isn't local yet — comments.object FK
 	# would otherwise abort the handler and the comment would be lost.
-	if not object_id or not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
+	if type(object_id) != "string" or not object_id or not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
 		request_resync(project_id)
 		return
 	if not mochi.db.exists("select 1 from comments where id=?", comment_id):
-		comment_merge({"id": comment_id, "object": object_id, "parent": e.content("parent") or "", "author": e.content("author") or "", "name": e.content("name") or "", "content": e.content("content") or "", "created": e.content("created") or mochi.time.now(), "edited": 0})
+		# A parent that is the comment itself, or anything but a comment of the
+		# same object, is refused, as the owner refuses it; one not held yet,
+		# delivered out of order, comes with the resync.
+		parent = comment_parent(comment_id, object_id, e.content("parent") or "")
+		if parent == None:
+			return
+		if parent == False:
+			request_resync(project_id)
+			return
+		comment_merge({"id": comment_id, "object": object_id, "parent": parent, "author": text(e.content("author")), "name": text(e.content("name")), "content": text(e.content("content")), "created": number(e.content("created")) or mochi.time.now(), "edited": 0})
 	# The object was checked against this project; the id was not. Without this
 	# the owner of a project we subscribe to names a comment in a different
 	# project, and its attachments then resolve to bytes held by that owner.
@@ -8294,7 +9290,7 @@ def event_comment_create(e):
 	# Store attachment metadata from the event
 	attachments = e.content("attachments") or []
 	if attachments:
-		attachment_store(attachments, e.header("from"), comment_id, kind="comment")
+		attachment_store(attachments, e.header("from"), comment_id, kind="comment")  # attachment-ok: verify_subscription holds the sender to the project, and comment_bound binds the comment to its object
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "comment/create", "project": project_id, "object": e.content("object")})
@@ -8306,10 +9302,8 @@ def event_comment_create(e):
 		if object_id and local_id:
 			# Auto-watch commenter locally (safety net for when forward_to_owner response is lost)
 			if user and user == local_id:
-				row_merge("watchers", ["object", "user"], {"object": object_id, "user": local_id, "created": e.content("created") or mochi.time.now()})
-			name = e.content("name") or mochi.app.label("notifications.mention.author_unknown")
-			excerpt = (e.content("content") or "")[:80]
-			notify_watchers(object_id, project_id, local_id, user, name + ": " + excerpt)
+				row_merge("watchers", ["object", "user"], {"object": object_id, "user": local_id, "created": number(e.content("created")) or mochi.time.now()})
+			notify_watchers(object_id, project_id, local_id, user, comment_body(text(e.content("name")), text(e.content("content"))), "comment:" + comment_id)
 
 # The object a comment belongs to, so a comment push can name it - the
 # detail sheet filters pushes on the object it shows.
@@ -8358,8 +9352,8 @@ def event_link_create(e):
 	project_id = verify_subscription(e)
 	if not project_id:
 		return
-	source = e.content("source") or ""
-	target = e.content("target") or ""
+	source = text(e.content("source"))
+	target = text(e.content("target"))
 	# Skip when either endpoint isn't local yet — links FKs would abort.
 	if not source or not target:
 		return
@@ -8372,7 +9366,7 @@ def event_link_create(e):
 		not mochi.db.exists("select 1 from objects where id=? and project=?", target, project_id):
 		request_resync(project_id)
 		return
-	row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": source, "target": target, "linktype": linktype, "created": e.content("created") or mochi.time.now()})
+	row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": source, "target": target, "linktype": linktype, "created": number(e.content("created")) or mochi.time.now()})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "link/create", "project": project_id})
@@ -8382,7 +9376,7 @@ def event_link_create(e):
 		local_id = e.header("to")
 		source = e.content("source")
 		if source and local_id:
-			notify_watchers(source, project_id, local_id, user, mochi.app.label("notifications.body.link_added"))
+			notify_watchers(source, project_id, local_id, user, mochi.app.label("notifications.body.link_added"), link_change("link", target, linktype, number(e.content("created"))))
 
 # Link deleted
 def event_link_delete(e):
@@ -8402,7 +9396,13 @@ def event_view_create(e):
 	view_id = e.content("id")
 	if not view_id:
 		return
-	row_merge("views", ["project", "id"], {"id": view_id, "project": project_id, "name": e.content("name") or "", "viewtype": e.content("viewtype") or "board", "filter": e.content("filter") or "", "columns": e.content("columns") or "", "rows": e.content("rows") or "", "sort": e.content("sort") or "", "direction": e.content("direction") or "asc", "rank": e.content("rank") or 0, "border": e.content("border") or ""})
+	# Each attribute a string, the field and class lists comma-joined, the rank
+	# a whole number: anything else is the wrong shape, and the view waits for
+	# a resync rather than ending the handler part-way.
+	if not view_shape(e):
+		request_resync(project_id)
+		return
+	row_merge("views", ["project", "id"], {"project": project_id, "id": view_id, "name": e.content("name") or "", "viewtype": e.content("viewtype") or "board", "filter": e.content("filter") or "", "columns": e.content("columns") or "", "rows": e.content("rows") or "", "sort": e.content("sort") or "", "direction": e.content("direction") or "asc", "rank": e.content("rank") or 0, "border": e.content("border") or "", "show": view_show(e.content("show")) or ""})
 	# Sync view fields
 	fields_csv = e.content("fields") or ""
 	if fields_csv:
@@ -8411,15 +9411,26 @@ def event_view_create(e):
 			if field_id:
 				row_merge("view_fields", ["project", "view", "field"], {"project": project_id, "view": view_id, "field": field_id, "rank": rank})
 				rank += 1
-	# Sync view classes
+	# Sync view classes, each one the replica holds (view_classes' foreign key)
 	classes_csv = e.content("classes") or ""
 	if classes_csv:
 		for class_id in classes_csv.split(","):
-			if class_id:
+			if schema_class(project_id, class_id):
 				row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": view_id, "class": class_id})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "view/create", "project": project_id, "id": view_id})
+
+# view_shape(e) -> whether a view/create or view/update carries each attribute
+# it has in its type: text, the field and class lists comma-joined, and the
+# rank a whole number.
+def view_shape(e):
+	for key in ["name", "viewtype", "filter", "columns", "rows", "sort", "direction", "border", "fields", "classes", "show"]:
+		value = e.content(key)
+		if value != None and type(value) != "string":
+			return False
+	rank = e.content("rank")
+	return rank == None or type(rank) == "int"
 
 # View updated
 def event_view_update(e):
@@ -8429,6 +9440,12 @@ def event_view_update(e):
 	view_id = e.content("id")
 	if not view_id:
 		return
+	if not view_shape(e):
+		request_resync(project_id)
+		return
+	rank = e.content("rank")
+	if rank != None:
+		row_set("views", "id=? and project=?", [view_id, project_id], {"rank": rank})
 	name = e.content("name")
 	viewtype = e.content("viewtype")
 	filter_val = e.content("filter")
@@ -8453,6 +9470,9 @@ def event_view_update(e):
 	border = e.content("border")
 	if border != None:
 		row_set("views", "id=? and project=?", [view_id, project_id], {"border": border})
+	show = e.content("show")
+	if show != None:
+		row_set("views", "id=? and project=?", [view_id, project_id], {"show": view_show(show) or ""})
 	# Sync view fields if provided
 	fields_csv = e.content("fields")
 	if fields_csv != None:
@@ -8467,7 +9487,7 @@ def event_view_update(e):
 	if classes_csv != None:
 		row_remove("view_classes", "project=? and view=?", [project_id, view_id])
 		for class_id in classes_csv.split(","):
-			if class_id:
+			if schema_class(project_id, class_id):
 				row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": view_id, "class": class_id})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
@@ -8481,9 +9501,9 @@ def event_view_delete(e):
 	view_id = e.content("id")
 	if not view_id:
 		return
-	row_remove("views", "id=? and project=?", [view_id, project_id])
-	row_remove("view_fields", "view=? and project=?", [view_id, project_id])
-	row_remove("view_classes", "view=? and project=?", [view_id, project_id])
+	if type(view_id) != "string":
+		return
+	view_remove(project_id, view_id)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "view/delete", "project": project_id, "id": view_id})
@@ -8549,11 +9569,22 @@ def event_hierarchy_set(e):
 	parents = e.content("parents")
 	if not class_id:
 		return
+	# The rules hang off a class the replica holds (their foreign key); one not
+	# held yet comes with a pull.
+	if not schema_class(project_id, class_id):
+		request_resync(project_id)
+		return
+	# A list, whose every entry is "" (a top-level object) or a class the
+	# replica holds. Anything else - a string would raise when iterated - is
+	# the wrong shape, and the class keeps its rules until a resync.
+	if parents != None and type(parents) not in ("list", "tuple"):
+		request_resync(project_id)
+		return
 	# Clear existing hierarchy for this class
 	row_remove("hierarchy", "project=? and class=?", [project_id, class_id])
 	# Insert new parents
-	if parents:
-		for parent in parents:
+	for parent in sequence(parents):
+		if parent == "" or schema_class(project_id, parent):
 			row_merge("hierarchy", ["project", "class", "parent"], {"project": project_id, "class": class_id, "parent": parent})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
@@ -8564,7 +9595,19 @@ def event_field_create(e):
 	project_id = verify_subscription(e)
 	if not project_id:
 		return
-	row_merge("fields", ["project", "class", "id"], {"project": project_id, "class": e.content("class") or "", "id": e.content("id") or "", "name": e.content("name") or "", "fieldtype": e.content("fieldtype") or "text", "flags": e.content("flags") or "", "multi": e.content("multi") or 0, "rank": e.content("rank") or 0, "card": e.content("card") or 1, "position": e.content("position") or "", "rows": e.content("rows") or 1})
+	# Written as a sync's fields are (field_row, field_write): a field that
+	# becomes a user field keeps only values that are entity ids.
+	field = {}
+	for name in FIELD_COLUMNS:
+		if e.content(name) != None:
+			field[name] = e.content(name)
+	row = field_row(project_id, field)
+	if not row or not row["id"]:
+		return
+	if not schema_class(project_id, row["class"]):
+		request_resync(project_id)
+		return
+	field_write(project_id, row)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "field/create", "project": project_id, "class": e.content("class"), "id": e.content("id")})
@@ -8576,56 +9619,33 @@ def event_field_update(e):
 		return
 	class_id = e.content("class")
 	field_id = e.content("id")
-	if not class_id or not field_id:
+	if type(class_id) != "string" or not class_id or type(field_id) != "string" or not field_id:
 		return
-	# Handle field ID rename
+	# Handle field ID rename: previous is the id the field had, a string, and
+	# the new id one the replica does not hold, as the owner's own rename
+	# requires; a rename onto a held field would fail on the fields key.
 	previous = e.content("previous")
-	if previous != None:
-		rename_field_id(project_id, class_id, previous, field_id)
+	if type(previous) == "string" and not mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, field_id):
+		handle = mochi.db.transaction()
+		field_rename(project_id, class_id, previous, field_id, handle)
+		handle.commit()
 	# The rename has already happened, so attribute changes address the new id.
-	current_id = field_id
-	name = e.content("name")
-	flags = e.content("flags")
-	multi = e.content("multi")
-	card = e.content("card")
-	min_val = e.content("min")
-	max_val = e.content("max")
-	pattern = e.content("pattern")
-	minlength = e.content("minlength")
-	maxlength = e.content("maxlength")
-	prefix = e.content("prefix")
-	suffix = e.content("suffix")
-	format_str = e.content("format")
-	position = e.content("position")
-	rows_val = e.content("rows")
-	if name != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"name": name})
-	if flags != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"flags": flags})
-	if multi != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"multi": multi})
-	if card != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"card": card})
-	if min_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"min": min_val})
-	if max_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"max": max_val})
-	if pattern != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"pattern": pattern})
-	if minlength != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"minlength": minlength})
-	if maxlength != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"maxlength": maxlength})
-	if prefix != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"prefix": prefix})
-	if suffix != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"suffix": suffix})
-	if format_str != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"format": format_str})
-	if position != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"position": position})
-	if rows_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, current_id], {"rows": rows_val})
+	# Each attribute the event carries in its type (FIELD_TEXT, FIELD_NUMBER) is
+	# written; one of another type is skipped. The type is not among them: a
+	# field keeps the type it was created with.
+	updates = {}
+	for name in FIELD_TEXT:
+		value = e.content(name)
+		if name != "fieldtype" and type(value) == "string" and len(value) <= 1000:
+			updates[name] = value
+	for name in FIELD_NUMBER:
+		value = e.content(name)
+		if type(value) == "float" and value >= 0 and value < 1000000000 and value == int(value):
+			value = int(value)
+		if name != "rank" and type(value) == "int" and value >= 0 and value < 1000000000:
+			updates[name] = value
+	if updates:
+		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], updates)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "field/update", "project": project_id, "class": class_id, "id": field_id})
@@ -8637,10 +9657,11 @@ def event_field_delete(e):
 		return
 	class_id = e.content("class")
 	field_id = e.content("id")
-	if not class_id or not field_id:
+	if type(class_id) != "string" or not class_id or type(field_id) != "string" or not field_id:
 		return
-	row_remove("options", "project=? and class=? and field=?", [project_id, class_id, field_id])
-	row_remove("fields", "project=? and class=? and id=?", [project_id, class_id, field_id])
+	handle = mochi.db.transaction()
+	field_remove(project_id, class_id, field_id, handle)
+	handle.commit()
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "field/delete", "project": project_id, "class": class_id, "id": field_id})
@@ -8651,7 +9672,9 @@ def event_field_reorder(e):
 	if not project_id:
 		return
 	class_id = e.content("class")
-	order = e.content("order")
+	# A list of ids: anything else reorders nothing (sequence), and an entry
+	# that is not an id is one row_set refuses.
+	order = sequence(e.content("order"))
 	if not class_id or not order:
 		return
 	for i, field_id in enumerate(order):
@@ -8665,7 +9688,7 @@ def event_view_reorder(e):
 	project_id = verify_subscription(e)
 	if not project_id:
 		return
-	order = e.content("order")
+	order = sequence(e.content("order"))
 	if not order:
 		return
 	for i, view_id in enumerate(order):
@@ -8679,7 +9702,18 @@ def event_option_create(e):
 	project_id = verify_subscription(e)
 	if not project_id:
 		return
-	row_merge("options", ["project", "class", "field", "id"], {"project": project_id, "class": e.content("class") or "", "field": e.content("field") or "", "id": e.content("id") or "", "name": e.content("name") or "", "colour": e.content("colour") or "#94a3b8", "icon": e.content("icon") or "", "rank": e.content("rank") or 0})
+	class_id = text(e.content("class"))
+	field_id = text(e.content("field"))
+	option_id = text(e.content("id"))
+	if not class_id or not field_id or not option_id:
+		return
+	# The option's field must be held (the row's foreign key): a field the
+	# replica does not hold yet comes with a pull, where writing the option
+	# would end the handler and hold every later event behind it.
+	if not mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, field_id):
+		request_resync(project_id)
+		return
+	row_merge("options", ["project", "class", "field", "id"], {"project": project_id, "class": class_id, "field": field_id, "id": option_id, "name": text(e.content("name")), "colour": text(e.content("colour")) or "#94a3b8", "icon": text(e.content("icon")), "rank": number(e.content("rank"))})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "option/create", "project": project_id})
@@ -8729,7 +9763,7 @@ def event_option_reorder(e):
 		return
 	class_id = e.content("class")
 	field_id = e.content("field")
-	order = e.content("order")
+	order = sequence(e.content("order"))
 	if not class_id or not field_id or not order:
 		return
 	for i, option_id in enumerate(order):
@@ -8767,9 +9801,9 @@ def action_request_list(a):
 
 	type = a.input("type") or ""
 	if type:
-		requests = mochi.db.rows("select id, object, type, repository, source, target, status, title, description, draft, created, updated from requests where object=? and type=?", object_id, type) or []
+		requests = mochi.db.rows("select " + REQUEST_COLUMNS + " from requests where object=? and type=?", object_id, type) or []
 	else:
-		requests = mochi.db.rows("select id, object, type, repository, source, target, status, title, description, draft, created, updated from requests where object=?", object_id) or []
+		requests = mochi.db.rows("select " + REQUEST_COLUMNS + " from requests where object=?", object_id) or []
 	return {"data": {"requests": requests}}
 
 # Create a request on an object
@@ -8785,72 +9819,21 @@ def action_request_create(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "object": a.input("object"), "type": a.input("type") or "merge"}
+	for key in ["repository", "source", "target", "title", "description"]:
+		params[key] = a.input(key) or ""
+	params["draft"] = a.input("draft") or "0"
+	# The repository is one of this user's own, chosen from their list, so its
+	# name is known here, where the owner may not hold it.
+	params["name"] = repository_name(params["repository"])
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "request/create", {
-			"project": project_id, "object": a.input("object"),
-			"type": a.input("type") or "merge",
-			"repository": a.input("repository") or "",
-			"source": a.input("source") or "",
-			"target": a.input("target") or "",
-			"title": a.input("title") or "",
-			"description": a.input("description") or "",
-			"draft": a.input("draft") or "0",
-		})
+		return forward_to_owner(a, project_id, "request/create", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	object_id = a.input("object")
-	if not object_id:
-		a.error.label(400, "errors.object_id_required")
-		return
-
-	obj = mochi.db.row("select * from objects where id=? and project=?", object_id, project_id)
-	if not obj:
-		a.error.label(404, "errors.object_not_found")
-		return
-
-	request_type = a.input("type") or "merge"
-
-	# Verify class allows this request type
-	cls = mochi.db.row("select requests from classes where project=? and id=?", project_id, obj["class"])
-	if not cls or request_type not in cls["requests"].split(","):
-		a.error.label(400, "errors.request_type_not_enabled_for_class", type=request_type)
-		return
-
-	repository = a.input("repository")
-	source = a.input("source")
-	target = a.input("target")
-	title = a.input("title")
-	description = a.input("description")
-	draft = 1 if a.input("draft") == "1" else 0
-
-	if title and len(title) > 500:
-		a.error.label(400, "errors.title_too_long")
-		return
-	if description and len(description) > 50000:
-		a.error.label(400, "errors.description_too_long")
-		return
-
-	now = mochi.time.now()
-	request_id = mochi.uid()
-
-	row_merge("requests", ["id"], {"id": request_id, "object": object_id, "type": request_type, "repository": repository or "", "source": source or "", "target": target or "", "status": "open", "title": title or "", "description": description or "", "draft": draft, "created": now, "updated": now})
-
-	request_data = {
-		"id": request_id, "object": object_id, "type": request_type,
-		"repository": repository or "", "source": source or "",
-		"target": target or "", "status": "open",
-		"title": title or "", "description": description or "", "draft": draft,
-		"created": now, "updated": now,
-	}
-
-	broadcast_event(project_id, "request/create", {
-		"project": project_id, "request": request_data
-	})
-
-	return {"data": request_data}
+	return respond(a, do_request_create(project_id, project, params, a.user.identity.id))
 
 # Update a request
 def action_request_update(a):
@@ -8865,63 +9848,21 @@ def action_request_update(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "object": a.input("object"), "request": a.input("request")}
+	for k in ["repository", "source", "target", "status", "title", "description", "draft"]:
+		if a.input(k) != None:
+			params[k] = a.input(k)
+	if type(params.get("repository")) == "string":
+		params["name"] = repository_name(params["repository"])
+
 	if project["owner"] != 1:
-		params = {"project": project_id, "object": a.input("object"), "request": a.input("request")}
-		for k in ["repository", "source", "target", "status", "title", "description", "draft"]:
-			if a.input(k) != None:
-				params[k] = a.input(k)
 		return forward_to_owner(a, project_id, "request/update", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	request_id = a.input("request")
-	if not request_id:
-		a.error.label(400, "errors.request_id_required")
-		return
-
-	req = mochi.db.row("select r.* from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
-	if not req:
-		a.error.label(404, "errors.request_not_found")
-		return
-
-	now = mochi.time.now()
-	repository = a.input("repository")
-	source = a.input("source")
-	target = a.input("target")
-	status = a.input("status")
-	title = a.input("title")
-	description = a.input("description")
-	draft_input = a.input("draft")
-
-	if status and status not in REQUEST_STATUSES:
-		a.error.label(400, "errors.invalid_status")
-		return
-
-	if repository != None:
-		row_set("requests", "id=?", [request_id], {"repository": repository, "updated": now})
-	if source != None:
-		row_set("requests", "id=?", [request_id], {"source": source, "updated": now})
-	if target != None:
-		row_set("requests", "id=?", [request_id], {"target": target, "updated": now})
-	if status:
-		row_set("requests", "id=?", [request_id], {"status": status, "updated": now})
-	if a.input("title") != None and title:
-		row_set("requests", "id=?", [request_id], {"title": title, "updated": now})
-	if a.input("description") != None:
-		row_set("requests", "id=?", [request_id], {"description": description, "updated": now})
-	if draft_input:
-		draft = 1 if draft_input == "1" else 0
-		row_set("requests", "id=?", [request_id], {"draft": draft, "updated": now})
-	# Re-read the updated row
-	req = mochi.db.row("select id, object, type, repository, source, target, status, title, description, draft, created, updated from requests where id=?", request_id)
-
-	broadcast_event(project_id, "request/update", {
-		"project": project_id, "request": req
-	})
-
-	return {"data": req}
+	return respond(a, do_request_update(project_id, project, params, a.user.identity.id))
 
 # Delete a request
 def action_request_delete(a):
@@ -8936,32 +9877,15 @@ def action_request_delete(a):
 		a.error.label(404, "errors.project_not_found")
 		return
 
+	params = {"project": project_id, "object": a.input("object"), "request": a.input("request")}
 	if project["owner"] != 1:
-		return forward_to_owner(a, project_id, "request/delete", {
-			"project": project_id, "object": a.input("object"),
-			"request": a.input("request"),
-		})
+		return forward_to_owner(a, project_id, "request/delete", params)
 
 	if not check_project_access(a.user.identity.id, project_id, "write"):
 		a.error.label(403, "errors.access_denied")
 		return
 
-	request_id = a.input("request")
-	if not request_id:
-		a.error.label(400, "errors.request_id_required")
-		return
-
-	req = mochi.db.row("select r.* from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
-	if not req:
-		a.error.label(404, "errors.request_not_found")
-		return
-
-	row_remove("requests", "id=?", [request_id])
-	broadcast_event(project_id, "request/delete", {
-		"project": project_id, "id": request_id, "object": req["object"]
-	})
-
-	return {"data": {"success": True}}
+	return respond(a, do_request_delete(project_id, project, params, a.user.identity.id))
 
 # ============================================================================
 # Diff View Preference
@@ -9001,7 +9925,7 @@ def event_request_create(e):
 		return
 	if foreign_request(req.get("id", ""), project_id):
 		return
-	row_merge("requests", ["id"], {"id": req.get("id", ""), "object": req.get("object", ""), "type": req.get("type", "merge"), "repository": req.get("repository", ""), "source": req.get("source", ""), "target": req.get("target", ""), "status": req.get("status", "open"), "title": req.get("title", ""), "description": req.get("description", ""), "draft": req.get("draft", 0), "created": req.get("created", mochi.time.now()), "updated": req.get("updated", mochi.time.now())})
+	row_merge("requests", ["id"], {"id": req.get("id", ""), "object": req.get("object", ""), "type": req.get("type", "merge"), "repository": req.get("repository", ""), "source": req.get("source", ""), "target": req.get("target", ""), "status": req.get("status", "open"), "title": req.get("title", ""), "description": req.get("description", ""), "draft": req.get("draft", 0), "created": req.get("created", mochi.time.now()), "updated": req.get("updated", mochi.time.now()), "name": request_name(req.get("name"))})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "request/create", "project": project_id, "request": req})
@@ -9020,7 +9944,7 @@ def event_request_update(e):
 	# Only update a request whose object belongs to this project.
 	if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id):
 		return
-	row_set("requests", "id=?", [request_id], {"repository": req.get("repository", ""), "source": req.get("source", ""), "target": req.get("target", ""), "status": req.get("status", ""), "title": req.get("title", ""), "description": req.get("description", ""), "draft": req.get("draft", 0), "updated": req.get("updated", mochi.time.now())})
+	row_set("requests", "id=?", [request_id], {"repository": req.get("repository", ""), "source": req.get("source", ""), "target": req.get("target", ""), "status": req.get("status", ""), "title": req.get("title", ""), "description": req.get("description", ""), "draft": req.get("draft", 0), "updated": req.get("updated", mochi.time.now()), "name": request_name(req.get("name"))})
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "request/update", "project": project_id, "request": req})
@@ -9049,10 +9973,11 @@ def event_request_delete(e):
 REQUEST_LEVELS = {
 	"comment/create": "comment", "comment/update": "comment", "comment/delete": "comment",
 	"object/create": "write", "object/update": "write", "object/delete": "write",
-	"object/move": "write", "values/set": "write", "value/set": "write",
+	"object/move": "write", "value/set": "write",
 	"link/create": "write", "link/delete": "write",
 	"attachment/delete": "write", "attachment/copy": "write",
 	"request/create": "write", "request/update": "write", "request/delete": "write",
+	"request/merged": "write",
 	"class/create": "design", "class/update": "design", "class/delete": "design",
 	"field/create": "design", "field/update": "design", "field/delete": "design",
 	"field/reorder": "design",
@@ -9066,6 +9991,14 @@ REQUEST_LEVELS = {
 # Allowed request statuses. A request is created "open" and moves to "merged";
 # reject anything else so arbitrary strings can't be stored and surfaced raw.
 REQUEST_STATUSES = ("open", "merged")
+
+# The status a request/update may set. "merged" is recorded by the merge that
+# completes the request (request_merged, request/merged), never asked for on
+# its own, so no request reads merged with no merge done.
+REQUEST_SETTABLE = ("open",)
+
+# A request's columns, as the client, the events and the answers carry it.
+REQUEST_COLUMNS = "id, object, type, repository, source, target, status, title, description, draft, created, updated, name"
 
 # Handle incoming request from a subscriber
 def event_request(e):
@@ -9122,8 +10055,6 @@ def event_request(e):
 		result = do_object_delete(project_id, project, params, user_id)
 	elif action == "object/move":
 		result = do_object_move(project_id, project, params, user_id)
-	elif action == "values/set":
-		result = do_values_set(project_id, project, params, user_id)
 	elif action == "value/set":
 		result = do_value_set(project_id, project, params, user_id)
 	elif action == "link/create":
@@ -9140,6 +10071,8 @@ def event_request(e):
 		result = do_request_update(project_id, project, params, user_id)
 	elif action == "request/delete":
 		result = do_request_delete(project_id, project, params, user_id)
+	elif action == "request/merged":
+		result = do_request_merged(project_id, project, params, user_id)
 	elif action == "class/create":
 		result = do_class_create(project_id, project, params)
 	elif action == "class/update":
@@ -9175,7 +10108,32 @@ def event_request(e):
 	else:
 		result = {"error": "errors.not_implemented", "code": 501}
 
-	e.stream.write(result)
+	e.stream.write(answer_apply(result, answer_altered(action)))
+
+# answer_altered(action) -> how a test has the owner's answer to a forwarded
+# action differ from its true one, as a hostile or broken owner's, or one from
+# before answers named what they wrote, may: the fault point "fail/answer", a
+# JSON object keyed by action, each a change answer_apply makes. {} where none
+# is set.
+def answer_altered(action):
+	change = development_json("fail/answer").get(action) if type(action) == "string" else None
+	return change if type(change) == "dict" else {}
+
+# answer_apply(answer, change) -> answer as change has it: the keys in "omit"
+# left out, as an owner from before answers named what they wrote; those in
+# "set" given; and the rows in "add" appended to the list of each key.
+def answer_apply(answer, change):
+	if not change or type(answer) != "dict":
+		return answer
+	answer = dict(answer)
+	for key in sequence(change.get("omit")):
+		answer.pop(key, None)
+	if type(change.get("set")) == "dict":
+		answer.update(change["set"])
+	if type(change.get("add")) == "dict":
+		for key, rows in change["add"].items():
+			answer[key] = list(sequence(answer.get(key))) + list(sequence(rows))
+	return answer
 
 # Check a user's access level for a project. The checked identity is the
 # authenticated P2P sender only - honouring a content-supplied user would let
@@ -9193,17 +10151,25 @@ def event_access_check(e):
 # ============================================================================
 
 # Comment helpers
-def do_comment_create(project_id, project, params, user_id, user_name):
+
+# do_comment_create(project_id, project, params, user_id, user_name,
+# attach=None) makes a comment on an object of a project this user owns: the
+# owner's own, and one another app's service event makes for the user.
+# attach(comment_id), where given, saves the files that came with it. A
+# member's comment arrives as comment/submit instead (event_comment_submit).
+def do_comment_create(project_id, project, params, user_id, user_name, attach=None):
 	object_id = params.get("object")
 	content = params.get("content")
-	parent = params.get("parent", "")
-	row = mochi.db.row("select id from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		return {"error": "errors.object_not_found", "code": 404}
+	parent = params.get("parent") or ""
 	if type(content) != "string" or not content.strip():
 		return {"error": "errors.content_is_required", "code": 400}
 	if check_length(content, 50000):
 		return {"error": "errors.content_too_long", "code": 400}
+	if type(object_id) != "string" or not object_id:
+		return {"error": "errors.object_id_required", "code": 400}
+	row = mochi.db.row("select id from objects where id=? and project=?", object_id, project_id)
+	if not row:
+		return {"error": "errors.object_not_found", "code": 404}
 	if type(parent) != "string":
 		return {"error": "errors.invalid_data", "code": 400}
 	# Same binding the HTTP owner path applies: a parent on another object's
@@ -9215,26 +10181,31 @@ def do_comment_create(project_id, project, params, user_id, user_name):
 	comment_id = mochi.uid()
 	now = mochi.time.now()
 	comment_merge({"id": comment_id, "object": object_id, "parent": parent, "author": user_id, "name": user_name, "content": content.strip(), "created": now, "edited": 0})
+	attachments = attach(comment_id) if attach else []
 	object_set(object_id, {"updated": now})
 	log_activity(object_id, user_id, "commented")
 	# Auto-watch commenter on owner's server
 	row_merge("watchers", ["object", "user"], {"object": object_id, "user": user_id, "created": now})
-	# Include attachments in broadcast
-	comment_attachments = attachment_list(comment_id, project_id, "comment") or []
+	# Broadcast with attachment metadata
 	comment_event = {
 		"project": project_id, "object": object_id, "id": comment_id,
 		"parent": parent, "author": user_id, "name": user_name,
 		"content": content.strip(), "created": now, "user": user_id
 	}
-	if comment_attachments:
-		comment_event["attachments"] = comment_attachments
+	if attachments:
+		comment_event["attachments"] = attachments_meta(attachments, now)
 	broadcast_event(project_id, "comment/create", comment_event)
 	# Notify owner if watching
 	owner_id = get_owner_identity(project_id)
-	excerpt = (content.strip())[:80]
-	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.commented", name=user_name, excerpt=excerpt))
-	return {"id": comment_id, "author": user_id, "name": user_name,
-			"content": content.strip(), "created": now}
+	notify_watchers(object_id, project_id, owner_id, user_id, comment_body(user_name, content), "comment:" + comment_id)
+	# A comment can name someone, whoever wrote it.
+	notify_mentions(object_id, project_id, content, user_id, user_name, comment_id, mentions_input(params.get("mentions")))
+	return {
+		"id": comment_id, "parent": parent,
+		"author": user_id, "name": user_name,
+		"content": content.strip(), "created": now, "edited": 0,
+		"children": [], "attachments": attachments,
+	}
 
 def do_comment_update(project_id, project, params, user_id):
 	object_id = params.get("object")
@@ -9251,7 +10222,7 @@ def do_comment_update(project_id, project, params, user_id):
 		return {"error": "errors.comment_not_found", "code": 404}
 	if comment["author"] != user_id:
 		return {"error": "errors.cannot_edit_others_comment", "code": 403}
-	if not content or not content.strip():
+	if type(content) != "string" or not content.strip():
 		return {"error": "errors.content_is_required", "code": 400}
 	if check_length(content, 50000):
 		return {"error": "errors.content_too_long", "code": 400}
@@ -9283,7 +10254,6 @@ def do_comment_delete(project_id, project, params, user_id):
 	})
 	return {"success": True}
 
-# Watcher helpers
 # Object helpers
 def do_object_create(project_id, project, params, user_id):
 	obj_class = params.get("class")
@@ -9293,56 +10263,68 @@ def do_object_create(project_id, project, params, user_id):
 	if not class_row:
 		return {"error": "errors.invalid_class", "code": 400}
 	parent = params.get("parent", "")
-	title = params.get("title", "")
+	title = params.get("title") or ""
+	if type(title) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	if check_length(title, 500):
 		return {"error": "errors.title_too_long", "code": 400}
 	submitted, problem = create_values(params.get("values"))
 	if problem:
 		return {"error": problem, "code": 400}
 
-	# Check hierarchy rules
-	parent_class = ""
-	if parent:
-		parent_row = mochi.db.row("select class from objects where id=? and project=?", parent, project_id)
-		if not parent_row:
-			return {"error": "errors.parent_object_not_found", "code": 404}
-		parent_class = parent_row["class"]
-	allowed = mochi.db.exists("select 1 from hierarchy where project=? and class=? and parent=?", project_id, obj_class, parent_class)
-	if not allowed:
-		return {"error": "errors.hierarchy_disallowed", "code": 400}
-
 	kept, invalid = create_values_check(project_id, obj_class, submitted)
 	if invalid:
 		return {"error": invalid["key"], "args": invalid.get("args"), "code": 400}
 
+	# The title is a value of the class's title field, so it meets that
+	# field's type and constraints as any value written to it does.
 	title_field_row = mochi.db.row("select title from classes where project=? and id=?", project_id, obj_class)
 	title_field = title_field_row["title"] if title_field_row else ""
-	# Derive the next per-project number from the objects log (replication-safe;
-	# no mutated shared counter). The objects(project, number) index makes the
-	# max() an index seek.
-	new_counter = mochi.db.row("select coalesce(max(number), 0) + 1 as next from objects where project=?", project_id)["next"]
-	row_set("projects", "id=?", [project_id], {"updated": mochi.time.now()})
-	initial_rank = rank_after_all(project_id, None)
+	if title and title_field:
+		invalid = validate_field_value(project_id, obj_class, title_field, title)
+		if invalid:
+			return {"error": invalid["key"], "args": invalid.get("args"), "code": 400}
 	object_id = mochi.uid()
 	now = mochi.time.now()
-	object_merge({"id": object_id, "project": project_id, "class": obj_class, "number": new_counter, "parent": parent, "rank": initial_rank, "created": now, "updated": now})
+	# The key and the number are read and the row written under one lock, so a
+	# move or another create beside this one cannot mint the same key, and no
+	# other create can take the same number. The number is the next after the
+	# project's highest (the objects(project, number) index makes the max() a
+	# seek), not a shared counter. The hierarchy is judged under the same lock,
+	# on the parent's class as it stands, so a class change or a reparent of the
+	# parent committing first cannot leave the object under a parent its class
+	# may not have. Fault point "hold/create": the seconds a create waits
+	# before it takes the lock, so a flow changes the parent meanwhile.
+	development_hold("hold/create")
+	handle = rank_transaction(object_id)
+	problem = hierarchy_check(project_id, obj_class, parent, handle)
+	if problem:
+		handle.rollback()
+		return {"error": "errors.hierarchy_disallowed" if problem[1] == 400 else problem[0], "code": problem[1]}
+	row_set("projects", "id=?", [project_id], {"updated": now}, handle)
+	new_counter = handle.row("select coalesce(max(number), 0) + 1 as next from objects where project=?", project_id)["next"]
+	initial_rank = rank_after_all(project_id, None, handle)
+	# Its first version, with its values in the same transaction: the create is
+	# the object's first change (version_take).
+	row_merge("objects", ["id"], {"id": object_id, "project": project_id, "class": obj_class, "number": new_counter, "parent": parent, "rank": initial_rank, "created": now, "updated": now, "version": 1}, handle)
 	values = {}
 	for field, value in kept.items():
-		value_merge(object_id, field, value)
+		value_merge(object_id, field, value, handle)
 		values[field] = value
 	if title and title_field:
-		value_merge(object_id, title_field, title)
+		value_merge(object_id, title_field, title, handle)
 		values[title_field] = title
+	# Before the commit, as each later change of the object is (events_commit).
+	events_commit(project_id, [{"event": "object/create", "data": {
+		"project": project_id, "id": object_id, "class": obj_class,
+		"number": new_counter, "parent": parent, "rank": initial_rank, "values": values,
+		"created": now, "updated": now, "user": user_id, "version": 1,
+	}}], handle)
 	row_merge("watchers", ["object", "user"], {"object": object_id, "user": user_id, "created": now})
 	# Auto-watch assigned users, as a value set does
 	for f in mochi.db.rows("select id from fields where project=? and class=? and fieldtype='user'", project_id, obj_class) or []:
 		if values.get(f["id"]):
 			row_merge("watchers", ["object", "user"], {"object": object_id, "user": values[f["id"]], "created": now})
-	broadcast_event(project_id, "object/create", {
-		"project": project_id, "id": object_id, "class": obj_class,
-		"number": new_counter, "parent": parent, "rank": initial_rank, "values": values,
-		"created": now, "updated": now, "user": user_id
-	})
 	# After the broadcast: a subscriber sent the activity first holds no object
 	# for it yet, and pulls the whole schema again to find one.
 	log_activity(object_id, user_id, "created")
@@ -9351,11 +10333,11 @@ def do_object_create(project_id, project, params, user_id):
 	if owner_id and owner_id != user_id:
 		obj = mochi.db.row("select number, class from objects where id=?", object_id)
 		display = get_object_display(project, obj, object_id)
-		fp = mochi.entity.fingerprint(project_id)
-		url = "/projects/" + fp + "/" + object_id if fp else "/projects"
-		notify("update/created", project_id, display, mochi.app.label("notifications.body.created"), url, event_id="update/created:" + object_id)
+		notify("update/created", object_id, display, mochi.app.label("notifications.body.created"), object_url(project_id, object_id), "update/created:" + object_id, project["name"])
+	# A member assigning the owner on create tells them, as a value set does.
+	values_assigned(project_id, object_id, owner_id, user_id, values, "version:1")
 	return {"id": object_id, "number": new_counter, "rank": initial_rank,
-			"created": now, "updated": now,
+			"created": now, "updated": now, "version": 1,
 			"readable": project["prefix"] + "-" + str(new_counter), "values": values}
 
 def do_object_update(project_id, project, params, user_id):
@@ -9365,33 +10347,24 @@ def do_object_update(project_id, project, params, user_id):
 	row = mochi.db.row("select * from objects where id=? and project=?", object_id, project_id)
 	if not row:
 		return {"error": "errors.object_not_found", "code": 404}
-	now = mochi.time.now()
-	parent = params.get("parent")
-	changes = []
-	if parent != None:
-		if type(parent) != "string":
-			return {"error": "errors.invalid_value", "code": 400}
-		problem = object_reparent(project_id, row, parent, user_id, now, changes)
-		if problem:
-			return {"error": problem[0], "code": problem[1]}
+	# Same as the HTTP twin: a bad class refuses the whole update.
 	new_class = params.get("class")
-	if new_class and new_class != row["class"]:
-		class_row = mochi.db.row("select id from classes where project=? and id=?", project_id, new_class)
-		if class_row:
-			object_set(object_id, {"class": new_class, "updated": now})
-			log_activity(object_id, user_id, "updated", "class", row["class"], new_class)
-	object_set(object_id, {"updated": now})
-	broadcast_event(project_id, "object/update", {
-		"project": project_id, "id": object_id,
-		"parent": parent if parent != None else row["parent"],
-		"class": new_class if new_class and new_class != row["class"] else row["class"],
-		"user": user_id, "updated": now
-	})
-	values_broadcast(project_id, changes, user_id)
+	if new_class and type(new_class) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
+	if new_class and new_class != row["class"] and not mochi.db.exists("select 1 from classes where project=? and id=?", project_id, new_class):
+		return {"error": "errors.class_not_found", "code": 404}
+	parent = params.get("parent")
+	if parent != None and type(parent) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
+	answer = object_update(project_id, row, parent, new_class, user_id)
+	if answer.get("error"):
+		return answer
 	# Notify owner if watching
 	owner_id = get_owner_identity(project_id)
-	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.updated"))
-	return {"success": True}
+	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.updated"), occurrence(answer.get("version")))
+	# What it wrote, with its time, which the subscriber that forwarded it
+	# stamps its copy with, as a move's answer carries.
+	return answer
 
 def do_object_delete(project_id, project, params, user_id):
 	object_id = params.get("object")
@@ -9402,7 +10375,7 @@ def do_object_delete(project_id, project, params, user_id):
 		return {"error": "errors.object_not_found", "code": 404}
 	# Notify owner before cascade (watchers get deleted in cascade)
 	owner_id = get_owner_identity(project_id)
-	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.deleted"))
+	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.deleted"), "deleted")
 	delete_object_cascade(project_id, object_id, user_id)
 	return {"success": True}
 
@@ -9410,28 +10383,25 @@ def do_object_move(project_id, project, params, user_id):
 	object_id = params.get("object")
 	if not object_id:
 		return {"error": "errors.object_id_required", "code": 400}
-	row = mochi.db.row("select id, class, rank, parent from objects where id=? and project=?", object_id, project_id)
+	row = mochi.db.row("select id, class, parent from objects where id=? and project=?", object_id, project_id)
 	if not row:
 		return {"error": "errors.object_not_found", "code": 404}
-	if params.get("promote", "") == "true" and not promotable(project_id, object_id, row["class"]):
-		return {"error": "errors.parent_hierarchy_disallowed", "code": 400}
-	old_rank = row["rank"]
-	obj_class = row["class"]
 	field = params.get("field", "")
 	if type(field) != "string":
 		return {"error": "errors.invalid_value", "code": 400}
 	value = params.get("value")
 	if value != None and type(value) != "string":
 		return {"error": "errors.invalid_value", "code": 400}
-	# Same as the HTTP twin: every value is checked before anything changes.
+	clear = params.get("clear", "") == "true"
+	# Same as the HTTP twin: every value is checked, under the move's lock,
+	# before anything changes (object_move).
 	row_field, row_value = row_input(params.get("row"))
-	invalid = move_check(project_id, obj_class, field, value, row_field, row_value)
-	if invalid:
-		return {"error": invalid["key"], "args": invalid.get("args"), "code": 400}
 	new_rank = params.get("rank")
 	# Reachable over P2P from any subscriber with write access: int() on a
 	# non-integer would abort the owner-side handler, so answer a clean 400.
 	if new_rank != None and not mochi.text.valid(str(new_rank), "integer"):
+		return {"error": "errors.invalid_value", "code": 400}
+	if params.get("scope") != None and type(params.get("scope")) != "string":
 		return {"error": "errors.invalid_value", "code": 400}
 	# The HTTP twin's parent and place among its children in one move.
 	parent = params.get("parent")
@@ -9439,95 +10409,20 @@ def do_object_move(project_id, project, params, user_id):
 		return {"error": "errors.invalid_value", "code": 400}
 	if parent != None and params.get("promote", "") == "true":
 		return {"error": "errors.invalid_value", "code": 400}
-	parent_changed = False
-	changes = []
-	if parent != None:
-		problem = object_reparent(project_id, row, parent, user_id, mochi.time.now(), changes)
-		if problem:
-			return {"error": problem[0], "code": problem[1]}
-		parent_changed = parent != row["parent"]
-	old_value_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field)
-	old_value = old_value_row["value"] if old_value_row else ""
-	target_value = value if value else old_value
-	value_changed = old_value != target_value
-	if value_changed:
-		value_merge(object_id, field, target_value)
-		log_activity(object_id, user_id, "updated", field, old_value, target_value)
-	scope_parent = params.get("scope", None)
-	if scope_parent == None:
-		scope_parent = parent
-	if new_rank != None:
-		# Fractional key between the neighbours at the drop slot (#53): one write,
-		# converges under multi-master — no whole-scope renumber.
-		new_key = rank_move_key(project_id, object_id, field, target_value, scope_parent, int(new_rank))
-		object_set(object_id, {"rank": new_key})
-	elif value_changed:
-		# Moving to a new column without a specific rank — append to its end.
-		# Anchor on the project-wide max for a globally-unique key (see
-		# rank_after_all); project-max >= the column's last, so it still lands last.
-		new_key = rank_after_all(project_id, object_id)
-		object_set(object_id, {"rank": new_key})
-	row_changed = False
-	if row_field:
-		old_row_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, row_field)
-		old_row_value = old_row_row["value"] if old_row_row else ""
-		if old_row_value != row_value:
-			value_merge(object_id, row_field, row_value)
-			log_activity(object_id, user_id, "updated", row_field, old_row_value, row_value)
-			row_changed = True
-
-	# Handle promote (clear parent)
-	promote = params.get("promote", "") == "true"
-	if promote:
-		old_parent_row = mochi.db.row("select parent from objects where id=?", object_id)
-		old_parent = old_parent_row["parent"] if old_parent_row else ""
-		if old_parent:
-			object_set(object_id, {"parent": "", "updated": mochi.time.now()})
-			log_activity(object_id, user_id, "moved", "parent", old_parent, "")
-			parent = ""
-			parent_changed = True
-
-	now = mochi.time.now()
-	object_set(object_id, {"updated": now})
-
-	# Subscribers learn a new parent the way object/update tells them of one.
-	if parent_changed:
-		broadcast_event(project_id, "object/update", {
-			"project": project_id, "id": object_id, "parent": parent,
-			"class": row["class"], "user": user_id, "updated": now,
-		})
-
-	# Cascade status/row changes to the descendants that take them
-	updated_values = {}
-	if value_changed:
-		updated_values[field] = target_value
-	if row_changed:
-		updated_values[row_field] = row_value
-	if updated_values:
-		values_cascade(project_id, get_all_descendants(object_id), updated_values, mochi.time.now(), changes)
-	values_broadcast(project_id, changes, user_id)
-
-	if updated_values:
-		broadcast_event(project_id, "values/update", {
-			"project": project_id, "id": object_id,
-			"values": updated_values, "user": user_id
-		})
-		# Notify owner if watching
-		owner_id = get_owner_identity(project_id)
-		notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.updated"))
-
-	# Only the moved object's fractional key changed (#53) — broadcast just that
-	# one row; event_object_ranks applies each entry by id.
-	if new_rank != None:
-		moved = mochi.db.row("select rank from objects where id=? and project=?", object_id, project_id)
-		if moved:
-			broadcast_event(project_id, "object/ranks", {
-				"project": project_id,
-				"ranks": [{"id": object_id, "rank": moved["rank"]}],
-				"user": user_id,
-			})
-
-	return {"success": True}
+	# The subscriber that asked for the move writes what the answer names, and
+	# the owner is told when watching.
+	answer = object_move(project_id, row, {
+		"field": field, "value": value, "clear": clear, "lane": row_field, "row": row_value,
+		"parent": parent, "promote": params.get("promote", "") == "true", "scope": params.get("scope"),
+		"after": params.get("after"), "before": params.get("before"), "rank": new_rank,
+	}, user_id, True)
+	# Core decodes at most 10,000 elements in one array of a stream, so the
+	# answer carries the moved object's key first and at most RANK_CHUNK in
+	# all; the broadcasts, in chunks, bring the rest of a large spread, and the
+	# clients reload on the object/ranks each lands as.
+	if answer.get("ranks"):
+		answer["ranks"] = ([r for r in answer["ranks"] if r["id"] == object_id] + [r for r in answer["ranks"] if r["id"] != object_id])[:development("ranks/chunk", RANK_CHUNK)]
+	return answer
 
 # Validate a YYYY-MM-DD calendar date.
 def is_iso_date(value):
@@ -9546,36 +10441,54 @@ def is_iso_date(value):
 # value_refused(project_id, object_id, field, value) -> whether a value a peer sent
 # for a field of an object cannot be one. A user field holds an entity id or
 # nothing: clients build the person's avatar address from it, and fetch it with
-# the session, so a path there would name another action.
-def value_refused(project_id, object_id, field, value):
+# the session, so a path there would name another action. Within a transaction
+# (handle) the read goes through it.
+def value_refused(project_id, object_id, field, value, handle=None):
 	if value == None or str(value) == "":
 		return False
-	row = mochi.db.row("select f.fieldtype as fieldtype from objects o join fields f on f.project=o.project and f.class=o.class and f.id=? where o.id=? and o.project=?", field, object_id, project_id)
+	row = (handle or mochi.db).row("select f.fieldtype as fieldtype from objects o join fields f on f.project=o.project and f.class=o.class and f.id=? where o.id=? and o.project=?", field, object_id, project_id)
 	return row != None and row["fieldtype"] == "user" and not mochi.text.valid(str(value), "entity")
+
+# value_write(project_id, object_id, field, value, handle=None, guard=None) ->
+# whether it wrote one value the owner sent to a replica's copy of an object.
+# Every path that writes the owner's values - the events, the schema's parts,
+# the sync batch and the answers to forwarded changes - goes through it, so no
+# choice of path skips a check: the field is a non-empty string, the value a
+# string, and a user field takes only an entity id (value_refused). Within a
+# transaction (handle) the read and the write go through it; guard is
+# row_merge's.
+def value_write(project_id, object_id, field, value, handle=None, guard=None):
+	if type(field) != "string" or not field or type(value) != "string":
+		return False
+	if value_refused(project_id, object_id, field, value, handle):
+		return False
+	return row_merge("values", ["object", "field"], {"object": object_id, "field": field, "value": value}, handle, guard)
 
 # First violation of a field's type and constraints as {"key", "args"}, or None.
 # Empty values always pass ("required" is checked elsewhere); the regex
-# `pattern` constraint is not enforced - Starlark has no regex API.
-def validate_field_value(project_id, class_id, field_id, value):
+# `pattern` constraint is not enforced - Starlark has no regex API. Reads go
+# through handle, within a transaction.
+def validate_field_value(project_id, class_id, field_id, value, handle=None):
+	database = handle or mochi.db
 	value = "" if value == None else str(value)
 	if value == "":
 		return None
-	field = mochi.db.row("select fieldtype, min, max, minlength, maxlength from fields where project=? and class=? and id=?", project_id, class_id, field_id)
+	field = database.row("select fieldtype, min, max, minlength, maxlength from fields where project=? and class=? and id=?", project_id, class_id, field_id)
 	if not field:
 		return None
 	ftype = field["fieldtype"]
 
 	if ftype == "enumerated":
-		if not mochi.db.exists("select 1 from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, value):
+		if not database.exists("select 1 from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, value):
 			return {"key": "errors.invalid_option"}
 
 	elif ftype == "number":
-		if not mochi.text.valid(value, "numeric"):
+		if not numeral(value):
 			return {"key": "errors.value_not_a_number"}
 		number = float(value)
-		if field["min"] != "" and mochi.text.valid(field["min"], "numeric") and number < float(field["min"]):
+		if numeral(field["min"]) and number < float(field["min"]):
 			return {"key": "errors.value_below_minimum", "args": {"minimum": field["min"]}}
-		if field["max"] != "" and mochi.text.valid(field["max"], "numeric") and number > float(field["max"]):
+		if numeral(field["max"]) and number > float(field["max"]):
 			return {"key": "errors.value_above_maximum", "args": {"maximum": field["max"]}}
 
 	elif ftype == "date":
@@ -9588,7 +10501,8 @@ def validate_field_value(project_id, class_id, field_id, value):
 			return {"key": "errors.value_above_maximum", "args": {"maximum": field["max"]}}
 
 	elif ftype == "text":
-		length = len(value)
+		# A text field's lengths are stated to users in characters.
+		length = text_length(value)
 		if field["minlength"] and length < field["minlength"]:
 			return {"key": "errors.minimum_length", "args": {"minimum": field["minlength"]}}
 		if field["maxlength"] and length > field["maxlength"]:
@@ -9607,6 +10521,14 @@ def validate_field_value(project_id, class_id, field_id, value):
 			return {"key": "errors.invalid_value"}
 
 	return None
+
+# numeral(value) -> whether value is a decimal number float() takes: the numeric
+# form with at most 300 digits before the point. float() raises on one past the
+# largest double, about 309 digits, which would end the handler.
+def numeral(value):
+	if type(value) != "string" or not mochi.text.valid(value, "numeric"):
+		return False
+	return len(value.lstrip("-").split(".")[0]) <= 300
 
 # Whether value is a checklist as clients write one: a JSON list of objects,
 # each with a non-empty string id, a string text and a bool done. Lists stored
@@ -9645,7 +10567,7 @@ def create_values(raw):
 # row is written, so a refusal creates nothing.
 def create_values_check(project_id, class_id, values):
 	for value in values.values():
-		if len(value) > 50000:
+		if check_length(value, 50000):
 			return None, {"key": "errors.value_too_long"}
 	fields = {}
 	for f in mochi.db.rows("select id from fields where project=? and class=?", project_id, class_id) or []:
@@ -9660,86 +10582,37 @@ def create_values_check(project_id, class_id, values):
 		kept[field] = value
 	return kept, None
 
-# move_check(project_id, class_id, field, value, row_field, row_value) -> the
-# first value a move may not write as {"key", "args"}, or None. A value is the
-# column of field the object moves into and a row value its lane of row_field;
-# an empty one keeps or clears it. Runs before the move changes anything, so a
-# refused move changes nothing.
-def move_check(project_id, class_id, field, value, row_field, row_value):
+# move_check(project_id, class_id, field, value, row_field, row_value, clear) ->
+# the first value a move may not write as {"key", "args"}, or None. A value is
+# the column of field the object moves into, which an empty one keeps and
+# clear empties, and a row value its lane of row_field, which an empty one
+# clears. Runs before the move changes anything, so a refused move changes
+# nothing, under the move's lock, its reads through handle.
+def move_check(project_id, class_id, field, value, row_field, row_value, clear, handle):
 	for name in (field, row_field):
-		if len(name) > 100:
+		if check_length(name, STRUCTURAL_LENGTH):
 			return {"key": "errors.field_name_too_long"}
-		if name and not mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, name):
+		if name and not handle.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, name):
 			return {"key": "errors.field_not_found"}
 	# A value with no field would land under the empty field name and cascade
 	# there. An empty value means "keep the current one", and a reorder within a
-	# parent sends exactly that with no field.
-	if value and not field:
+	# parent sends exactly that with no field. A clear empties the field, so it
+	# names one and no value to write.
+	if (value or clear) and not field:
 		return {"key": "errors.field_not_found"}
+	if clear and value:
+		return {"key": "errors.invalid_value"}
 	for name, written in ((field, value), (row_field, row_value)):
 		if not written:
 			continue
-		if len(written) > 50000:
+		if check_length(written, 50000):
 			return {"key": "errors.value_too_long"}
-		invalid = validate_field_value(project_id, class_id, name, written)
+		invalid = validate_field_value(project_id, class_id, name, written, handle)
 		if invalid:
 			return invalid
 	return None
 
 # Value helpers
-def do_values_set(project_id, project, params, user_id):
-	object_id = params.get("object")
-	if not object_id:
-		return {"error": "errors.object_id_required", "code": 400}
-	row = mochi.db.row("select id, class from objects where id=? and project=?", object_id, project_id)
-	if not row:
-		return {"error": "errors.object_not_found", "code": 404}
-	valid_fields = {}
-	field_types = {}
-	field_rows = mochi.db.rows("select id, name, fieldtype from fields where project=? and class=?", project_id, row["class"]) or []
-	for f in field_rows:
-		valid_fields[f["id"]] = f["name"]
-		field_types[f["id"]] = f["fieldtype"]
-	now = mochi.time.now()
-	changes = []
-	values = params.get("values", {})
-	for v in values.values():
-		if check_length(v, 50000):
-			return {"error": "errors.value_too_long", "code": 400}
-	for field_id in values:
-		if field_id not in valid_fields:
-			continue
-		new_value = values[field_id]
-		invalid = validate_field_value(project_id, row["class"], field_id, new_value)
-		if invalid:
-			return {"error": invalid["key"], "args": invalid.get("args"), "code": 400}
-		old_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field_id)
-		old_value = old_row["value"] if old_row else ""
-		if str(new_value) != old_value:
-			value_merge(object_id, field_id, str(new_value))
-			log_activity(object_id, user_id, "updated", field_id, old_value, str(new_value))
-			changes.append(field_id)
-	if changes:
-		object_set(object_id, {"updated": now})
-		changed_values = {}
-		for fid in changes:
-			val = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, fid)
-			if val:
-				changed_values[fid] = val["value"]
-		broadcast_event(project_id, "values/update", {
-			"project": project_id, "id": object_id, "values": changed_values, "user": user_id
-		})
-		# Notify owner if watching
-		owner_id = get_owner_identity(project_id)
-		notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.updated"))
-		# Auto-watch assigned users
-		for fid in changes:
-			if field_types.get(fid) == "user":
-				assigned = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, fid)
-				if assigned and assigned["value"]:
-					row_merge("watchers", ["object", "user"], {"object": object_id, "user": assigned["value"], "created": now})
-	return {"success": True, "changed": changes}
-
 def do_value_set(project_id, project, params, user_id):
 	object_id = params.get("object")
 	field_id = params.get("field")
@@ -9753,38 +10626,35 @@ def do_value_set(project_id, project, params, user_id):
 	field_row = mochi.db.row("select id, fieldtype from fields where project=? and class=? and id=?", project_id, row["class"], field_id)
 	if not field_row:
 		return {"error": "errors.invalid_field_for_this_class", "code": 400}
-	new_value = params.get("value", "")
+	new_value = params.get("value") or ""
+	if type(new_value) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	if check_length(new_value, 50000):
 		return {"error": "errors.value_too_long", "code": 400}
 	invalid = validate_field_value(project_id, row["class"], field_id, new_value)
 	if invalid:
 		return {"error": invalid["key"], "args": invalid.get("args"), "code": 400}
-	old_row = mochi.db.row("select value from \"values\" where object=? and field=?", object_id, field_id)
-	old_value = old_row["value"] if old_row else ""
-	if str(new_value) != old_value:
-		value_merge(object_id, field_id, str(new_value))
-		now = mochi.time.now()
-		object_set(object_id, {"updated": now})
-		log_activity(object_id, user_id, "updated", field_id, old_value, str(new_value))
-		broadcast_event(project_id, "values/update", {
-			"project": project_id, "id": object_id,
-			"values": {field_id: str(new_value)}, "user": user_id
-		})
-		# Notify owner if watching
-		owner_id = get_owner_identity(project_id)
-		notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.updated"))
-		# Auto-watch assigned user
-		if field_row["fieldtype"] == "user" and str(new_value):
-			row_merge("watchers", ["object", "user"], {"object": object_id, "user": str(new_value), "created": now})
-	return {"success": True}
+	written, version, now = values_write(project_id, object_id, {field_id: str(new_value)}, user_id)
+	values_notify(project_id, object_id, user_id, written, version)
+	values_watch(object_id, written, {field_id: field_row["fieldtype"]}, now)
+	# What it wrote, with its time and the object's version, which the
+	# subscriber that forwarded it writes (values_answer).
+	answer = {"success": True, "values": written, "updated": now}
+	if version != None:
+		answer["version"] = version
+	return answer
 
 # Link helpers
 def do_link_create(project_id, project, params, user_id):
 	object_id = params.get("object")
 	target_id = params.get("target")
 	linktype = params.get("linktype")
-	if not object_id or not target_id or not linktype:
-		return {"error": "errors.object_target_and_linktype_are_required", "code": 400}
+	if not object_id:
+		return {"error": "errors.object_id_required", "code": 400}
+	if not target_id:
+		return {"error": "errors.target_object_is_required", "code": 400}
+	if not linktype:
+		return {"error": "errors.link_type_is_required", "code": 400}
 	if linktype not in ["blocks", "relates", "duplicates"]:
 		return {"error": "errors.invalid_link_type", "code": 400}
 	source_row = mochi.db.row("select id from objects where id=? and project=?", object_id, project_id)
@@ -9805,7 +10675,7 @@ def do_link_create(project_id, project, params, user_id):
 	})
 	# Notify owner if watching
 	owner_id = get_owner_identity(project_id)
-	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.link_added"))
+	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.link_added"), link_change("link", target_id, linktype, now))
 	return {"success": True}
 
 def do_link_delete(project_id, project, params, user_id):
@@ -9814,33 +10684,56 @@ def do_link_delete(project_id, project, params, user_id):
 	linktype = params.get("linktype")
 	if not object_id or not target_id or not linktype:
 		return {"error": "errors.object_target_and_linktype_are_required", "code": 400}
+	if linktype not in ["blocks", "relates", "duplicates"]:
+		return {"error": "errors.invalid_link_type", "code": 400}
+	# The link removed, read first: its time names the removal, and a repeat of
+	# the request, which finds none, tells the owner of nothing.
+	link = mochi.db.row("select created from links where project=? and source=? and target=? and linktype=?", project_id, object_id, target_id, linktype)
 	row_remove("links", "project=? and source=? and target=? and linktype=?", [project_id, object_id, target_id, linktype])
 	broadcast_event(project_id, "link/delete", {
 		"project": project_id, "source": object_id,
 		"target": target_id, "linktype": linktype, "user": user_id
 	})
 	# Notify owner if watching
-	owner_id = get_owner_identity(project_id)
-	notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.link_removed"))
+	if link:
+		owner_id = get_owner_identity(project_id)
+		notify_watchers(object_id, project_id, owner_id, user_id, mochi.app.label("notifications.body.link_removed"), link_change("unlink", target_id, linktype, link["created"]))
 	return {"success": True}
 
 # Attachment helper
+
+# do_attachment_delete deletes an attachment of an item, or of a comment on it,
+# for the owner's own action and a member's forwarded one. The attachment must
+# sit in the project (attachment_in_project) and belong to the item the route
+# names: the item's own, or a comment's on that item. A comment's attachment
+# follows the comment's rule: its author, or the project's owner, may remove
+# it, as only they may change the comment.
 def do_attachment_delete(project_id, project, params, user_id):
 	attachment_id = params.get("attachment")
 	object_id = params.get("object")
 	if not attachment_id:
 		return {"error": "errors.attachment_id_required", "code": 400}
-	if object_id:
-		if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
-			return {"error": "errors.object_not_found", "code": 404}
-	if not attachment_exists(attachment_id):
+	if type(object_id) != "string" or not object_id:
+		return {"error": "errors.object_id_required", "code": 400}
+	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
+		return {"error": "errors.object_not_found", "code": 404}
+	if not attachment_identifier(attachment_id) or not attachment_exists(attachment_id):
 		return {"error": "errors.attachment_not_found", "code": 404}
-	# Unconditional, not an else: an object the caller does hold says nothing
-	# about the attachment they named, so supplying one must not stand in for
-	# binding the attachment itself.
+	# Unconditional: an object the caller does hold says nothing about the
+	# attachment they named, so naming one must not stand in for binding the
+	# attachment itself.
 	if not attachment_in_project(attachment_id, project_id):
 		return {"error": "errors.attachment_not_found", "code": 404}
-	attachment_delete(attachment_id)
+	attachment = attachment_row(attachment_id)
+	if attachment.get("kind") == "comment":
+		comment = mochi.db.row("select object, author from comments where id=?", attachment["object"])
+		if not comment or comment["object"] != object_id:
+			return {"error": "errors.attachment_not_found", "code": 404}
+		if user_id != comment["author"] and user_id != get_owner_identity(project_id):
+			return {"error": "errors.access_denied", "code": 403}
+	elif attachment["object"] != object_id:
+		return {"error": "errors.attachment_not_found", "code": 404}
+	attachment_delete(attachment_id)  # attachment-ok: callers check write access first; the attachment is bound to the object above, a comment's to its author or the owner
 	broadcast_event(project_id, "attachment/remove", {
 		"project": project_id, "attachment": attachment_id
 	})
@@ -9899,31 +10792,35 @@ def do_request_create(project_id, project, params, user_id):
 		return {"error": "errors.value_too_long", "code": 400}
 	if check_length(params.get("target"), 500):
 		return {"error": "errors.value_too_long", "code": 400}
-	request_type = params.get("type", "merge")
+	for key in ["type", "repository", "source", "target", "title", "description"]:
+		if params.get(key) != None and type(params[key]) != "string":
+			return {"error": "errors.invalid_value", "code": 400}
+	request_type = params.get("type") or "merge"
 	cls = mochi.db.row("select requests from classes where project=? and id=?", project_id, obj["class"])
 	if not cls or request_type not in cls["requests"].split(","):
 		return {"error": "errors.request_type_not_enabled_for_class", "args": {"type": request_type}, "code": 400}
-	repository = params.get("repository", "")
-	source = params.get("source", "")
-	target = params.get("target", "")
-	title = params.get("title", "")
-	description = params.get("description", "")
+	repository = params.get("repository") or ""
+	source = params.get("source") or ""
+	target = params.get("target") or ""
+	title = params.get("title") or ""
+	description = params.get("description") or ""
 	draft = 1 if params.get("draft") == "1" else 0
+	name = request_name(params.get("name")) if repository else ""
 	now = mochi.time.now()
 	request_id = mochi.uid()
-	row_merge("requests", ["id"], {"id": request_id, "object": object_id, "type": request_type, "repository": repository, "source": source, "target": target, "status": "open", "title": title, "description": description, "draft": draft, "created": now, "updated": now})
+	row_merge("requests", ["id"], {"id": request_id, "object": object_id, "type": request_type, "repository": repository, "source": source, "target": target, "status": "open", "title": title, "description": description, "draft": draft, "created": now, "updated": now, "name": name})
 	request_data = {
 		"id": request_id, "object": object_id, "type": request_type,
 		"repository": repository, "source": source, "target": target,
 		"status": "open", "title": title, "description": description,
-		"draft": draft, "created": now, "updated": now,
+		"draft": draft, "created": now, "updated": now, "name": name,
 	}
 	broadcast_event(project_id, "request/create", {"project": project_id, "request": request_data})
 	return request_data
 
 def do_request_update(project_id, project, params, user_id):
 	request_id = params.get("request")
-	if not request_id:
+	if not text(request_id):
 		return {"error": "errors.request_id_required", "code": 400}
 	req = mochi.db.row("select r.* from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
 	if not req:
@@ -9938,32 +10835,34 @@ def do_request_update(project_id, project, params, user_id):
 		return {"error": "errors.value_too_long", "code": 400}
 	if check_length(params.get("target"), 500):
 		return {"error": "errors.value_too_long", "code": 400}
-	now = mochi.time.now()
-	repository = params.get("repository")
-	source = params.get("source")
-	target = params.get("target")
 	status = params.get("status")
-	title = params.get("title")
-	description = params.get("description")
-	draft_input = params.get("draft")
-	if status and status not in REQUEST_STATUSES:
+	if status and status not in REQUEST_SETTABLE:
 		return {"error": "errors.invalid_status", "code": 400}
-	if repository:
-		row_set("requests", "id=?", [request_id], {"repository": repository, "updated": now})
-	if source:
-		row_set("requests", "id=?", [request_id], {"source": source, "updated": now})
-	if target:
-		row_set("requests", "id=?", [request_id], {"target": target, "updated": now})
-	if status:
-		row_set("requests", "id=?", [request_id], {"status": status, "updated": now})
-	if title:
-		row_set("requests", "id=?", [request_id], {"title": title, "updated": now})
-	if description != None:
-		row_set("requests", "id=?", [request_id], {"description": description, "updated": now})
-	if draft_input:
-		draft = 1 if draft_input == "1" else 0
-		row_set("requests", "id=?", [request_id], {"draft": draft, "updated": now})
-	req = mochi.db.row("select r.id, r.object, r.type, r.repository, r.source, r.target, r.status, r.title, r.description, r.draft, r.created, r.updated from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
+	# Every input is judged above, and the change is one write. The repository,
+	# branches and description are set as given, "" clearing them; an empty
+	# status, title or draft leaves the request's own. A new repository takes
+	# the name the caller's server knows it by, or none.
+	updates = {}
+	for key in ["repository", "source", "target", "description"]:
+		value = params.get(key)
+		if value != None:
+			if type(value) != "string":
+				return {"error": "errors.invalid_value", "code": 400}
+			updates[key] = value
+	if "repository" in updates:
+		updates["name"] = request_name(params.get("name")) if updates["repository"] else ""
+	for key in ["status", "title"]:
+		value = params.get(key)
+		if value:
+			if type(value) != "string":
+				return {"error": "errors.invalid_value", "code": 400}
+			updates[key] = value
+	if params.get("draft"):
+		updates["draft"] = 1 if params["draft"] == "1" else 0
+	if updates:
+		updates["updated"] = mochi.time.now()
+		row_set("requests", "id=?", [request_id], updates)
+	req = mochi.db.row("select " + ", ".join(["r." + column for column in REQUEST_COLUMNS.split(", ")]) + " from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
 	broadcast_event(project_id, "request/update", {"project": project_id, "request": req})
 	return req
 
@@ -9980,20 +10879,56 @@ def do_request_delete(project_id, project, params, user_id):
 	})
 	return {"success": True}
 
+# do_request_merged records a request of this project merged, for a member
+# whose server merged its branches (action_repositories_merge): the owner
+# holds the request, and tells its members.
+def do_request_merged(project_id, project, params, user_id):
+	request_id = params.get("request")
+	if not text(request_id):
+		return {"error": "errors.request_id_required", "code": 400}
+	if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id):
+		return {"error": "errors.request_not_found", "code": 404}
+	request_merged(project_id, request_id)
+	return {"success": True}
+
+# request_name(value) -> the repository name a request is given: text of at
+# most 255 characters that a name may hold, else none. It comes from the
+# server of whoever chose the repository, which may be a member's.
+def request_name(value):
+	if type(value) != "string" or not value or check_length(value, 255) or not mochi.text.valid(value, "display"):
+		return ""
+	return value
+
+# repository_name(repository) -> the name of a repository of this user's, as
+# the repositories service lists them, or "" for one it does not list.
+def repository_name(repository):
+	if not repository:
+		return ""
+	for row in mochi.service.call("repositories", "list") or []:
+		if type(row) == "dict" and row.get("id") == repository:
+			return request_name(row.get("name"))
+	return ""
+
 # Class helpers
 def do_class_create(project_id, project, params):
 	name = params.get("name")
-	if not name or not name.strip():
+	if type(name) != "string" or not name.strip():
 		return {"error": "errors.name_is_required", "code": 400}
 	if check_length(name, 100):
 		return {"error": "errors.name_too_long", "code": 400}
+	requests, refusal = class_requests(params.get("requests") or "")
+	if refusal:
+		return refusal
 	class_id = structural_id(name)
-	existing = mochi.db.exists("select 1 from classes where project=? and id=?", project_id, class_id)
-	if existing:
+	if not class_id:
+		return {"error": "errors.invalid_name", "code": 400}
+	if name_held(mochi.db.rows("select name from classes where project=?", project_id), name):
+		return {"error": "errors.class_name_taken", "code": 400}
+	class_id = structural_unique(class_id, lambda id: mochi.db.exists("select 1 from classes where project=? and id=?", project_id, id))
+	if not class_id:
 		return {"error": "errors.class_name_taken", "code": 400}
 	max_rank = mochi.db.row("select max(rank) as m from classes where project=?", project_id)
 	rank = (max_rank["m"] or 0) + 1 if max_rank else 0
-	requests = params.get("requests", "")
 	row_merge("classes", ["project", "id"], {"project": project_id, "id": class_id, "name": name.strip(), "rank": rank, "requests": requests, "title": "title"})
 	row_merge("fields", ["project", "class", "id"], {"project": project_id, "class": class_id, "id": "title", "name": mochi.app.label("field.title"), "fieldtype": "text", "flags": "required,sort", "rank": 0})
 	row_merge("hierarchy", ["project", "class", "parent"], {"project": project_id, "class": class_id, "parent": ""})
@@ -10002,34 +10937,54 @@ def do_class_create(project_id, project, params):
 	})
 	return {"id": class_id, "name": name.strip(), "rank": rank}
 
+# class_requests(value) -> (requests, refusal): the request types a class/create
+# or class/update names for a class, comma-separated, "none" for none.
+def class_requests(value):
+	if type(value) != "string":
+		return None, {"error": "errors.invalid_value", "code": 400}
+	if len(value) > 200:
+		return None, {"error": "errors.value_too_long", "code": 400}
+	return "" if value == "none" else value, None
+
+# do_class_update changes a class's name, request types and title field, for the
+# owner's own action and a subscriber's forwarded one. Every input is judged
+# before the one write: an empty name or request list leaves the class's own, a
+# title of "" unsets it, and any other title is a field of the class.
 def do_class_update(project_id, project, params):
 	class_id = params.get("class")
-	if not class_id:
+	if type(class_id) != "string" or not class_id:
 		return {"error": "errors.type_id_required", "code": 400}
 	class_row = mochi.db.row("select * from classes where project=? and id=?", project_id, class_id)
 	if not class_row:
 		return {"error": "errors.class_not_found", "code": 404}
+	updates = {}
 	name = params.get("name")
-	if check_length(name, 100):
-		return {"error": "errors.name_too_long", "code": 400}
-	if check_length(params.get("title"), 100):
-		return {"error": "errors.title_too_long", "code": 400}
 	if name:
-		row_set("classes", "project=? and id=?", [project_id, class_id], {"name": name.strip()})
-	requests_input = params.get("requests")
-	if requests_input:
-		requests_value = "" if requests_input == "none" else requests_input
-		row_set("classes", "project=? and id=?", [project_id, class_id], {"requests": requests_value})
-	title_input = params.get("title")
-	if title_input != None and title_input != "":
-		if type(title_input) != "string" or not mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, title_input):
+		if type(name) != "string" or not name.strip():
+			return {"error": "errors.name_is_required", "code": 400}
+		if check_length(name, 100):
+			return {"error": "errors.name_too_long", "code": 400}
+		updates["name"] = name.strip()
+	if params.get("requests"):
+		requests, refusal = class_requests(params["requests"])
+		if refusal:
+			return refusal
+		updates["requests"] = requests
+	title = params.get("title")
+	if title != None:
+		if type(title) != "string":
 			return {"error": "errors.field_not_found", "code": 400}
-	if title_input != None:
-		row_set("classes", "project=? and id=?", [project_id, class_id], {"title": title_input})
+		if check_length(title, STRUCTURAL_LENGTH):
+			return {"error": "errors.title_too_long", "code": 400}
+		if title and not mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, title):
+			return {"error": "errors.field_not_found", "code": 400}
+		updates["title"] = title
+	if updates:
+		row_set("classes", "project=? and id=?", [project_id, class_id], updates)
 	broadcast_event(project_id, "class/update", {
-		"project": project_id, "id": class_id, "name": name or class_row["name"],
-		"requests": ("" if requests_input == "none" else requests_input) if requests_input else class_row["requests"],
-		"title": title_input if title_input != None else class_row["title"]
+		"project": project_id, "id": class_id, "name": updates.get("name", class_row["name"]),
+		"requests": updates.get("requests", class_row["requests"]),
+		"title": updates.get("title", class_row["title"])
 	})
 	return {"success": True}
 
@@ -10061,22 +11016,28 @@ def do_field_create(project_id, project, params):
 	if not class_row:
 		return {"error": "errors.type_not_found", "code": 404}
 	name = params.get("name")
-	if not name or not name.strip():
+	if type(name) != "string" or not name.strip():
 		return {"error": "errors.name_is_required", "code": 400}
 	if check_length(name, 100):
 		return {"error": "errors.name_too_long", "code": 400}
+	if type(params.get("flags") or "") != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	if check_length(params.get("flags"), 200):
 		return {"error": "errors.value_too_long", "code": 400}
-	fieldtype = params.get("fieldtype", "text")
-	if fieldtype not in ["text", "number", "date", "enumerated", "user", "object", "checkbox", "checklist"]:
+	fieldtype = params.get("fieldtype") or "text"
+	if fieldtype not in FIELD_TYPES:
 		return {"error": "errors.invalid_field_type", "code": 400}
 	field_id = structural_id(name)
-	existing = mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, field_id)
-	if existing:
+	if not field_id:
+		return {"error": "errors.invalid_name", "code": 400}
+	if name_held(mochi.db.rows("select name from fields where project=? and class=?", project_id, class_id), name):
+		return {"error": "errors.a_field_with_this_name_already_exists", "code": 400}
+	field_id = structural_unique(field_id, lambda id: mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, id))
+	if not field_id:
 		return {"error": "errors.a_field_with_this_name_already_exists", "code": 400}
 	max_rank = mochi.db.row("select max(rank) as m from fields where project=? and class=?", project_id, class_id)
 	rank = (max_rank["m"] or 0) + 1 if max_rank else 0
-	flags = params.get("flags", "")
+	flags = params.get("flags") or ""
 	multi = 1 if params.get("multi") == "1" or params.get("multi") == "true" else 0
 	card = 1 if params.get("card") != "0" and params.get("card") != "false" else 0
 	rows = safe_int(params.get("rows"), 1)
@@ -10088,136 +11049,202 @@ def do_field_create(project_id, project, params):
 	})
 	return {"id": field_id, "name": name.strip(), "fieldtype": fieldtype, "rank": rank}
 
-# Rename a field ID across all tables that reference it
-def rename_field_id(project_id, class_id, old_id, new_id):
-	row_rekey("fields", "project=? and class=? and id=?", [project_id, class_id, old_id], {"id": new_id})
-	row_rekey("options", "project=? and class=? and field=?", [project_id, class_id, old_id], {"field": new_id})
-	# Re-key field old_id -> new_id across this class's objects: re-merge each value under
-	# the new field id and tombstone the old (the merge upsert handles any new_id conflict).
-	for _v in mochi.db.rows("select object, value from \"values\" where field=? and object in (select id from objects where project=? and class=?)", old_id, project_id, class_id):
-		value_merge(_v["object"], new_id, _v["value"])
-		value_remove(_v["object"], old_id)
-	row_rekey("view_fields", "project=? and field=?", [project_id, old_id], {"field": new_id})
-	mochi.db.execute("update activity set field=? where field=? and object in (select id from objects where project=? and class=?)", new_id, old_id, project_id, class_id)
-	row_set("views", "project=? and columns=?", [project_id, old_id], {"columns": new_id})
-	row_set("views", "project=? and rows=?", [project_id, old_id], {"rows": new_id})
-	row_set("views", "project=? and sort=?", [project_id, old_id], {"sort": new_id})
-	row_set("views", "project=? and border=?", [project_id, old_id], {"border": new_id})
-	row_set("classes", "project=? and id=? and title=?", [project_id, class_id, old_id], {"title": new_id})
+# The columns of a view that each name one field.
+VIEW_FIELD_COLUMNS = ["columns", "rows", "sort", "border"]
+
+# field_rename(project_id, class_id, old_id, new_id, handle) gives a field of a
+# class a new id, within the caller's transaction: a row under the new id
+# copying the old one's columns, then its options, the values of the class's
+# objects, their activity and the class's title pointer moved to it, then the
+# old row deleted. Options reference their field (a foreign key with no update
+# action), so the new row exists before they move and the old one goes after.
+# A view names a field by id for every class it shows, so only a view in which
+# no other class keeps a field of the old id follows the rename (view_shares):
+# rewriting one that does would take that class's field from it.
+def field_rename(project_id, class_id, old_id, new_id, handle):
+	columns = ", ".join(["\"" + c + "\"" for c in FIELD_COLUMNS if c not in ["class", "id"]])
+	handle.execute("insert into fields (project, class, id, " + columns + ") select project, class, ?, " + columns + " from fields where project=? and class=? and id=?", new_id, project_id, class_id, old_id)
+	handle.execute("update options set field=? where project=? and class=? and field=?", new_id, project_id, class_id, old_id)
+	# A value the class's objects hold under the new id belongs to no field
+	# (the class has none of that id), so it gives way to the moving one.
+	handle.execute("delete from \"values\" where field=? and object in (select id from objects where project=? and class=?)", new_id, project_id, class_id)
+	handle.execute("update \"values\" set field=? where field=? and object in (select id from objects where project=? and class=?)", new_id, old_id, project_id, class_id)
+	handle.execute("update activity set field=? where field=? and object in (select id from objects where project=? and class=?)", new_id, old_id, project_id, class_id)
+	for view in views_for_class(project_id, class_id, handle):
+		if view_shares(project_id, view, class_id, old_id, handle):
+			continue
+		# view_fields is keyed (project, view, field): a view already listing the
+		# new id keeps that row, with the place the user gave it.
+		if handle.exists("select 1 from view_fields where project=? and view=? and field=?", project_id, view, new_id):
+			handle.execute("delete from view_fields where project=? and view=? and field=?", project_id, view, old_id)
+		else:
+			handle.execute("update view_fields set field=? where project=? and view=? and field=?", new_id, project_id, view, old_id)
+		for column in VIEW_FIELD_COLUMNS:
+			handle.execute("update views set \"" + column + "\"=? where project=? and id=? and \"" + column + "\"=?", new_id, project_id, view, old_id)
+	handle.execute("update classes set title=? where project=? and id=? and title=?", new_id, project_id, class_id, old_id)
+	handle.execute("delete from fields where project=? and class=? and id=?", project_id, class_id, old_id)
+
+# field_remove(project_id, class_id, field_id, handle) deletes a field of a class
+# and every reference to it, within the caller's transaction: the values of the
+# class's objects, its options, the class's title pointer, which becomes unset,
+# and the field's place in every view showing the class that no other class it
+# shows keeps a field of that id for (view_shares). Activity keeps the id: it is
+# history.
+def field_remove(project_id, class_id, field_id, handle):
+	handle.execute("delete from \"values\" where field=? and object in (select id from objects where project=? and class=?)", field_id, project_id, class_id)
+	for view in views_for_class(project_id, class_id, handle):
+		if view_shares(project_id, view, class_id, field_id, handle):
+			continue
+		handle.execute("delete from view_fields where project=? and view=? and field=?", project_id, view, field_id)
+		for column in VIEW_FIELD_COLUMNS:
+			handle.execute("update views set \"" + column + "\"='' where project=? and id=? and \"" + column + "\"=?", project_id, view, field_id)
+	handle.execute("update classes set title='' where project=? and id=? and title=?", project_id, class_id, field_id)
+	handle.execute("delete from options where project=? and class=? and field=?", project_id, class_id, field_id)
+	handle.execute("delete from fields where project=? and class=? and id=?", project_id, class_id, field_id)
+
+# views_for_class(project_id, class_id, handle) -> the ids of the views that show
+# a class: those naming it in view_classes, and those naming no class, which
+# show every class.
+def views_for_class(project_id, class_id, handle):
+	rows = handle.rows("select id from views where project=? and (id in (select view from view_classes where project=? and class=?) or id not in (select view from view_classes where project=?))", project_id, project_id, class_id, project_id) or []
+	return [row["id"] for row in rows]
+
+# view_shares(project_id, view_id, class_id, field_id, handle) -> whether a class
+# the view shows, other than class_id, has a field field_id: every class when
+# the view names none.
+def view_shares(project_id, view_id, class_id, field_id, handle):
+	return handle.exists("select 1 from fields where project=? and id=? and class!=? and (class in (select class from view_classes where project=? and view=?) or not exists (select 1 from view_classes where project=? and view=?))", project_id, field_id, class_id, project_id, view_id, project_id, view_id)
+
+# Every field attribute a field/update takes. The subscriber's forward and
+# do_field_update both read this list, so a new attribute cannot reach one path
+# and not the other.
+FIELD_ATTRIBUTES = ["name", "flags", "multi", "card", "position", "rows", "id",
+	"min", "max", "pattern", "minlength", "maxlength", "prefix", "suffix", "format"]
+
+# field_updates(params) -> (updates, refusal): the columns a field/update writes,
+# each attribute it names judged as its column's value, with the refusal for
+# the first that is not one, so nothing is written for a request any part of
+# which is refused. The params come from the owner's own client and, forwarded,
+# from a subscriber's, so each is checked for its type before it is used: a
+# method called on the wrong type ends the handler. A text attribute is at most
+# 1000 characters, as a replica takes it (field_row); rows is a whole number,
+# with "" restoring the single line.
+def field_updates(params):
+	updates = {}
+	name = params.get("name")
+	if name != None:
+		if type(name) != "string" or not name.strip():
+			return None, {"error": "errors.name_is_required", "code": 400}
+		if check_length(name, 100):
+			return None, {"error": "errors.name_too_long", "code": 400}
+		updates["name"] = name.strip()
+	flags = params.get("flags")
+	if flags != None:
+		if type(flags) != "string":
+			return None, {"error": "errors.invalid_value", "code": 400}
+		if check_length(flags, 200):
+			return None, {"error": "errors.value_too_long", "code": 400}
+		updates["flags"] = flags
+	for key in ["multi", "card"]:
+		value = params.get(key)
+		if value != None:
+			updates[key] = 1 if value in ("1", "true") else 0
+	for key in ["min", "max", "pattern", "prefix", "suffix", "format", "position"]:
+		value = params.get(key)
+		if value != None:
+			if type(value) != "string":
+				return None, {"error": "errors.invalid_value", "code": 400}
+			if check_length(value, 1000):
+				return None, {"error": "errors.value_too_long", "code": 400}
+			updates[key] = value
+	for key in ["minlength", "maxlength"]:
+		value = params.get(key)
+		if value != None:
+			updates[key] = safe_int(value)
+	rows = params.get("rows")
+	if rows != None:
+		if rows == "":
+			updates["rows"] = 1
+		elif type(rows) == "string" and len(rows) <= 9 and mochi.text.valid(rows, "integer") and int(rows) >= 0:
+			updates["rows"] = int(rows)
+		elif type(rows) == "int" and rows >= 0 and rows < 1000000000:
+			updates["rows"] = rows
+		else:
+			return None, {"error": "errors.invalid_value", "code": 400}
+	return updates, None
+
+# field_identifier(field_id, value) -> (new_id, refusal): the id a field/update
+# renames field_id to, None when it names none or the one it has.
+def field_identifier(field_id, value):
+	if value == None:
+		return None, None
+	if type(value) != "string":
+		return None, {"error": "errors.invalid_field_id", "code": 400}
+	new_id = value.strip().lower()
+	if not new_id:
+		return None, {"error": "errors.field_id_cannot_be_empty", "code": 400}
+	if text_length(new_id) > STRUCTURAL_LENGTH:
+		return None, {"error": "errors.value_too_long", "code": 400}
+	if new_id == field_id:
+		return None, None
+	# The rule a minted id meets, "-" among it, by character.
+	if not structural_valid(new_id):
+		return None, {"error": "errors.invalid_field_id", "code": 400}
+	return new_id, None
+
+# do_field_update changes a field's attributes and its id, for the owner's own
+# action and a subscriber's forwarded one. Every input is judged before the
+# first write, and the writes, the rename among them, go in one transaction
+# whose commit sends the event, so a refused request leaves nothing changed
+# that subscribers are not told of.
 def do_field_update(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
-	if not class_id or not field_id:
+	if type(class_id) != "string" or not class_id or type(field_id) != "string" or not field_id:
 		return {"error": "errors.type_and_field_id_required", "code": 400}
-	field_row = mochi.db.row("select * from fields where project=? and class=? and id=?", project_id, class_id, field_id)
-	if not field_row:
+	updates, refusal = field_updates(params)
+	if refusal:
+		return refusal
+	new_id, refusal = field_identifier(field_id, params.get("id"))
+	if refusal:
+		return refusal
+	handle = mochi.db.transaction()
+	if not handle.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, field_id):
+		handle.rollback()
 		return {"error": "errors.field_not_found", "code": 404}
-	if check_length(params.get("name"), 100):
-		return {"error": "errors.name_too_long", "code": 400}
-	if check_length(params.get("flags"), 200):
-		return {"error": "errors.value_too_long", "code": 400}
-	if check_length(params.get("id"), 100):
-		return {"error": "errors.value_too_long", "code": 400}
-	name = params.get("name")
-	flags = params.get("flags")
-	multi = params.get("multi")
-	card = params.get("card")
-	position = params.get("position")
-	rows_val = params.get("rows")
-	# params arrives from a peer as well as from the owner's own UI, and
-	# Starlark has no try/except: .strip() on a number or list, or int() on a
-	# non-numeric string, aborts do_field_update outright - the field is not
-	# updated and nothing says so.
-	# Each value is written twice - once to the row, once to the broadcast
-	# payload below - so validate once and carry the result. Re-testing
-	# "!= None" alone for the payload reintroduced the very abort these guards
-	# exist to prevent, on a call that had already committed the other fields.
-	name_val = name.strip() if (name != None and type(name) == "string") else None
-	flags_val = flags if flags != None else None
-	multi_val = (1 if multi == "1" or multi == "true" else 0) if multi != None else None
-	card_val = (1 if card == "1" or card == "true" else 0) if card != None else None
-	position_val = position if (position != None and type(position) in ["int", "float", "string"]) else None
-	# decimal(), not isdigit(): isdigit() accepts Arabic-Indic and Devanagari
-	# digits that int() then rejects, turning the guard's own else branch into
-	# the abort it exists to prevent.
-	rows_num = None
-	if type(rows_val) in ["int", "float"]:
-		rows_num = int(rows_val)
-	elif type(rows_val) == "string" and mochi.text.valid(rows_val, "integer"):
-		rows_num = int(rows_val)
-	# The limits as the owner's own action takes them: text as sent, a length
-	# as a whole number with anything else clearing it.
-	limits = {}
-	for k in ["min", "max", "pattern", "prefix", "suffix", "format"]:
-		v = params.get(k)
-		if v != None:
-			if type(v) != "string" or len(v) > 1000:
-				return {"error": "errors.invalid_value", "code": 400}
-			limits[k] = v
-	for k in ["minlength", "maxlength"]:
-		v = params.get(k)
-		if v != None:
-			limits[k] = safe_int(v)
-
-	if limits:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], limits)
-	if name_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"name": name_val})
-	if flags_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"flags": flags_val})
-	if multi_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"multi": multi_val})
-	if card_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"card": card_val})
-	if position_val != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"position": position_val})
-	if rows_num != None:
-		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"rows": rows_num})
-	# Rename field ID if requested
-	new_id = params.get("id")
-	if new_id != None and type(new_id) == "string":
-		new_id = new_id.strip().lower()
-		if new_id and new_id != field_id:
-			for ch in new_id.elems():
-				if ch != "_" and not ch.isalnum():
-					return {"error": "errors.invalid_field_id", "code": 400}
-			if mochi.db.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, new_id):
-				return {"error": "errors.a_field_with_this_id_already_exists", "code": 400}
-			rename_field_id(project_id, class_id, field_id, new_id)
-	update_data = {"project": project_id, "class": class_id, "id": new_id if (new_id != None and new_id and new_id != field_id) else field_id}
-	if new_id != None and new_id and new_id != field_id:
-		update_data["previous"] = field_id
-	if name_val != None:
-		update_data["name"] = name_val
-	if flags_val != None:
-		update_data["flags"] = flags_val
-	if multi_val != None:
-		update_data["multi"] = multi_val
-	if card_val != None:
-		update_data["card"] = card_val
-	if position_val != None:
-		update_data["position"] = position_val
-	if rows_num != None:
-		update_data["rows"] = rows_num
-	update_data.update(limits)
-	broadcast_event(project_id, "field/update", update_data)
+	if new_id and handle.exists("select 1 from fields where project=? and class=? and id=?", project_id, class_id, new_id):
+		handle.rollback()
+		return {"error": "errors.a_field_with_this_id_already_exists", "code": 400}
+	if updates:
+		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], updates, handle)
+	data = {"project": project_id, "class": class_id, "id": field_id}
+	if new_id:
+		field_rename(project_id, class_id, field_id, new_id, handle)
+		data["id"] = new_id
+		data["previous"] = field_id
+	data.update(updates)
+	events_commit(project_id, [{"event": "field/update", "data": data}], handle)
 	return {"success": True}
 
+# do_field_delete deletes a field with every reference to it (field_remove), for
+# the owner's own action and a subscriber's forwarded one.
 def do_field_delete(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
-	if not class_id or not field_id:
+	if type(class_id) != "string" or not class_id or type(field_id) != "string" or not field_id:
 		return {"error": "errors.type_and_field_id_required", "code": 400}
-	row_remove("options", "project=? and class=? and field=?", [project_id, class_id, field_id])
-	row_remove("fields", "project=? and class=? and id=?", [project_id, class_id, field_id])
-	broadcast_event(project_id, "field/delete", {"project": project_id, "class": class_id, "id": field_id})
+	handle = mochi.db.transaction()
+	field_remove(project_id, class_id, field_id, handle)
+	events_commit(project_id, [{"event": "field/delete", "data": {"project": project_id, "class": class_id, "id": field_id}}], handle)
 	return {"success": True}
 
 def do_field_reorder(project_id, project, params):
 	class_id = params.get("class")
 	if not class_id:
 		return {"error": "errors.type_id_required", "code": 400}
-	order_str = params.get("order", "")
+	order_str = params.get("order") or ""
+	if type(order_str) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	order = [f.strip() for f in order_str.split(",") if f.strip()]
 	for i, field_id in enumerate(order):
 		row_set("fields", "project=? and class=? and id=?", [project_id, class_id, field_id], {"rank": i})
@@ -10236,22 +11263,28 @@ def do_option_create(project_id, project, params):
 	if field_row["fieldtype"] != "enumerated":
 		return {"error": "errors.field_not_enumerated", "code": 400}
 	name = params.get("name")
-	if not name or not name.strip():
+	if type(name) != "string" or not name.strip():
 		return {"error": "errors.name_is_required", "code": 400}
 	if check_length(name, 100):
 		return {"error": "errors.name_too_long", "code": 400}
-	if check_length(params.get("colour"), 20):
-		return {"error": "errors.colour_too_long", "code": 400}
-	if check_length(params.get("icon"), 100):
+	colour = params.get("colour") or "#94a3b8"
+	icon = params.get("icon") or ""
+	if type(colour) != "string" or type(icon) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
+	if check_length(colour, 20):
+		return {"error": "errors.value_too_long", "code": 400}
+	if check_length(icon, 100):
 		return {"error": "errors.icon_too_long", "code": 400}
 	option_id = structural_id(name)
-	existing = mochi.db.exists("select 1 from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, option_id)
-	if existing:
+	if not option_id:
+		return {"error": "errors.invalid_name", "code": 400}
+	if name_held(mochi.db.rows("select name from options where project=? and class=? and field=?", project_id, class_id, field_id), name):
+		return {"error": "errors.an_option_with_this_name_already_exists", "code": 400}
+	option_id = structural_unique(option_id, lambda id: mochi.db.exists("select 1 from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, id))
+	if not option_id:
 		return {"error": "errors.an_option_with_this_name_already_exists", "code": 400}
 	max_rank = mochi.db.row("select max(rank) as m from options where project=? and class=? and field=?", project_id, class_id, field_id)
 	rank = (max_rank["m"] or 0) + 1 if max_rank else 0
-	colour = params.get("colour", "#94a3b8")
-	icon = params.get("icon", "")
 	row_merge("options", ["project", "class", "field", "id"], {"project": project_id, "class": class_id, "field": field_id, "id": option_id, "name": name.strip(), "colour": colour, "icon": icon, "rank": rank})
 	broadcast_event(project_id, "option/create", {
 		"project": project_id, "class": class_id, "field": field_id,
@@ -10263,42 +11296,55 @@ def do_option_update(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
 	option_id = params.get("option")
-	if not class_id or not field_id or not option_id:
+	if not text(class_id) or not text(field_id) or not text(option_id):
 		return {"error": "errors.option_id_required", "code": 400}
 	option_row = mochi.db.row("select * from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, option_id)
 	if not option_row:
 		return {"error": "errors.option_not_found", "code": 404}
-	if check_length(params.get("name"), 100):
-		return {"error": "errors.name_too_long", "code": 400}
-	if check_length(params.get("colour"), 20):
-		return {"error": "errors.colour_too_long", "code": 400}
-	if check_length(params.get("icon"), 100):
-		return {"error": "errors.icon_too_long", "code": 400}
-	name = params.get("name")
-	colour = params.get("colour")
-	icon = params.get("icon")
-	if name != None:
-		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"name": name.strip()})
-	if colour != None:
-		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"colour": colour})
-	if icon != None:
-		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"icon": icon})
+	updates, refusal = option_updates(params)
+	if refusal:
+		return refusal
+	if updates:
+		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], updates)
 	update_data = {"project": project_id, "class": class_id, "field": field_id, "id": option_id}
-	if name != None:
-		update_data["name"] = name.strip()
-	if colour != None:
-		update_data["colour"] = colour
-	if icon != None:
-		update_data["icon"] = icon
+	update_data.update(updates)
 	broadcast_event(project_id, "option/update", update_data)
 	return {"success": True}
 
+# option_updates(params) -> (updates, refusal): the columns an option/update
+# writes, every attribute it names judged before any is written: a name that is
+# not empty, and a colour and an icon within their lengths, each text.
+def option_updates(params):
+	updates = {}
+	name = params.get("name")
+	if name != None:
+		if type(name) != "string" or not name.strip():
+			return None, {"error": "errors.name_is_required", "code": 400}
+		if check_length(name, 100):
+			return None, {"error": "errors.name_too_long", "code": 400}
+		updates["name"] = name.strip()
+	for key, limit, error in [("colour", 20, "errors.value_too_long"), ("icon", 100, "errors.icon_too_long")]:
+		value = params.get(key)
+		if value != None:
+			if type(value) != "string":
+				return None, {"error": "errors.invalid_value", "code": 400}
+			if check_length(value, limit):
+				return None, {"error": error, "code": 400}
+			updates[key] = value
+	return updates, None
+
+# do_option_delete deletes an option of a field, for the owner's own action and
+# a member's forwarded one, refusing one an item of the field's class still
+# holds: those items would keep an option that no longer exists and show as
+# holding none. The board offers no Delete for a column in use either.
 def do_option_delete(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
 	option_id = params.get("option")
-	if not class_id or not field_id or not option_id:
+	if not text(class_id) or not text(field_id) or not text(option_id):
 		return {"error": "errors.option_id_required", "code": 400}
+	if mochi.db.exists("select 1 from \"values\" v join objects o on o.id=v.object where o.project=? and o.class=? and v.field=? and v.value=?", project_id, class_id, field_id, option_id):
+		return {"error": "errors.option_in_use", "code": 409}
 	row_remove("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id])
 	broadcast_event(project_id, "option/delete", {"project": project_id, "class": class_id, "field": field_id, "id": option_id})
 	return {"success": True}
@@ -10308,7 +11354,9 @@ def do_option_reorder(project_id, project, params):
 	field_id = params.get("field")
 	if not class_id or not field_id:
 		return {"error": "errors.type_and_field_id_required", "code": 400}
-	order_str = params.get("order", "")
+	order_str = params.get("order") or ""
+	if type(order_str) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	order = [o.strip() for o in order_str.split(",") if o.strip()]
 	for i, option_id in enumerate(order):
 		row_set("options", "project=? and class=? and field=? and id=?", [project_id, class_id, field_id, option_id], {"rank": i})
@@ -10323,7 +11371,11 @@ def do_hierarchy_set(project_id, project, params):
 	class_row = mochi.db.row("select id from classes where project=? and id=?", project_id, class_id)
 	if not class_row:
 		return {"error": "errors.type_not_found", "code": 404}
+	# A comma-separated list of parent classes, "" for the top level alone,
+	# and "_none_" (or no list) for none.
 	parents_str = params.get("parents")
+	if parents_str != None and type(parents_str) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	if parents_str == None or parents_str == "_none_":
 		parents = []
 	elif parents_str == "":
@@ -10338,237 +11390,177 @@ def do_hierarchy_set(project_id, project, params):
 				continue
 		row_merge("hierarchy", ["project", "class", "parent"], {"project": project_id, "class": class_id, "parent": parent})
 	broadcast_event(project_id, "hierarchy/set", {
-		"project": project_id, "class": class_id, "parents": parents
+		"project": project_id, "class": class_id, "parents": hierarchy_parents(project_id, class_id)
 	})
 	return {"success": True}
 
 # View helpers
+
+# view_classes_invalid(project_id, csv) -> whether a comma-separated class list
+# names a class the project does not have: the junction row carries a foreign
+# key, so an unknown id would end the write part-way.
+def view_classes_invalid(project_id, csv):
+	if csv == None or csv == "":
+		return False
+	if type(csv) != "string":
+		return True
+	for class_id in csv.split(","):
+		if class_id.strip() and not mochi.db.exists("select 1 from classes where project=? and id=?", project_id, class_id.strip()):
+			return True
+	return False
+
+# Every view attribute besides its name a view/create or view/update takes. The
+# action, its forward and the owner's helpers read this list, so a new
+# attribute cannot reach one path and not the other.
+VIEW_ATTRIBUTES = ["viewtype", "filter", "columns", "rows", "fields", "sort", "direction", "classes", "border", "show"]
+
+# view_refusal(project_id, params) -> the refusal for the first view attribute a
+# view/create or view/update names that is not one, else None. Each is text, so
+# no method meets the wrong type; the view's type and direction are ones a view
+# has, and each class it lists is one the project has.
+def view_refusal(project_id, params):
+	for key in ["name"] + VIEW_ATTRIBUTES:
+		value = params.get(key)
+		if value != None and type(value) != "string":
+			return {"error": "errors.invalid_value", "code": 400}
+	if check_length(params.get("name"), 100):
+		return {"error": "errors.name_too_long", "code": 400}
+	for key in ["filter", "columns", "rows", "fields", "sort", "border", "classes"]:
+		if check_length(params.get(key), 10000):
+			return {"error": "errors.value_too_long", "code": 400}
+	if view_show(params.get("show")) == None:
+		return {"error": "errors.invalid_value", "code": 400}
+	viewtype = params.get("viewtype")
+	if viewtype and viewtype not in VIEW_TYPES:
+		return {"error": "errors.invalid_view_type", "code": 400}
+	direction = params.get("direction")
+	if direction and direction not in DIRECTIONS:
+		return {"error": "errors.invalid_direction", "code": 400}
+	if view_classes_invalid(project_id, params.get("classes")):
+		return {"error": "errors.class_not_found", "code": 400}
+	return None
+
 def do_view_create(project_id, project, params):
+	refusal = view_refusal(project_id, params)
+	if refusal:
+		return refusal
 	name = params.get("name")
 	if not name or not name.strip():
 		return {"error": "errors.name_is_required", "code": 400}
-	if check_length(name, 100):
-		return {"error": "errors.name_too_long", "code": 400}
-	for vf in ["filter", "columns", "rows", "fields", "sort", "border"]:
-		if check_length(params.get(vf), 10000):
-			return {"error": "errors.value_too_long", "code": 400}
-	viewtype = params.get("viewtype", "board")
-	if viewtype not in ["board", "list"]:
-		return {"error": "errors.invalid_view_type", "code": 400}
+	viewtype = params.get("viewtype") or "board"
 	view_id = structural_id(name)
-	existing = mochi.db.exists("select 1 from views where project=? and id=?", project_id, view_id)
-	if existing:
+	if not view_id:
+		return {"error": "errors.invalid_name", "code": 400}
+	if name_held(mochi.db.rows("select name from views where project=?", project_id), name):
 		return {"error": "errors.view_name_taken", "code": 400}
-	filter_str = params.get("filter", "")
-	columns = params.get("columns", "")
+	view_id = structural_unique(view_id, lambda id: mochi.db.exists("select 1 from views where project=? and id=?", project_id, id))
+	if not view_id:
+		return {"error": "errors.view_name_taken", "code": 400}
+	filter_str = params.get("filter") or ""
+	columns = params.get("columns") or ""
 	if viewtype == "board" and not columns:
 		return {"error": "errors.columns_field_is_required_for_board_views", "code": 400}
-	rows = params.get("rows", "")
-	fields = params.get("fields", "title,priority,owner,due")
-	sort = params.get("sort", "")
-	direction = params.get("direction", "asc")
-	border = params.get("border", "")
+	rows = params.get("rows") or ""
+	fields = params.get("fields") or "title,priority,owner,due"
+	sort = params.get("sort") or ""
+	direction = params.get("direction") or "asc"
+	border = params.get("border") or ""
 	next_rank = mochi.db.row("select coalesce(max(rank), -1) + 1 as r from views where project=?", project_id)
 	rank = next_rank["r"] if next_rank else 0
-	row_merge("views", ["project", "id"], {"project": project_id, "id": view_id, "name": name.strip(), "viewtype": viewtype, "filter": filter_str, "columns": columns, "rows": rows, "sort": sort, "direction": direction, "rank": rank, "border": border})
-	for i, field in enumerate(fields.split(",")):
-		if field.strip():
-			row_merge("view_fields", ["project", "view", "field"], {"project": project_id, "view": view_id, "field": field.strip(), "rank": i})
-	view_classes = params.get("classes", "")
-	if view_classes:
-		for cls_id in [c.strip() for c in view_classes.split(",") if c.strip()]:
-			row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": view_id, "class": cls_id})
-	broadcast_event(project_id, "view/create", {
-		"project": project_id, "id": view_id, "name": name.strip(),
-		"viewtype": viewtype, "filter": filter_str, "columns": columns,
-		"rows": rows, "fields": fields, "sort": sort, "direction": direction,
-		"border": border
-	})
+	handle = mochi.db.transaction()
+	row_merge("views", ["project", "id"], {"project": project_id, "id": view_id, "name": name.strip(), "viewtype": viewtype, "filter": filter_str, "columns": columns, "rows": rows, "sort": sort, "direction": direction, "rank": rank, "border": border, "show": view_show(params.get("show"))}, handle)
+	view_lists(project_id, view_id, fields, params.get("classes") or "", handle)
+	handle.commit()
+	payload = view_payload(project_id, view_id)
+	if payload:
+		broadcast_event(project_id, "view/create", payload)
 	return {"id": view_id, "name": name.strip(), "viewtype": viewtype}
 
-def do_view_update(project_id, project, params):
-	view_id = params.get("view")
-	if not view_id:
-		return {"error": "errors.view_id_required", "code": 400}
-	view = mochi.db.row("select * from views where project=? and id=?", project_id, view_id)
-	if not view:
-		return {"error": "errors.view_not_found", "code": 404}
-	if check_length(params.get("name"), 100):
-		return {"error": "errors.name_too_long", "code": 400}
-	for vf in ["filter", "columns", "rows", "fields", "sort", "border"]:
-		if check_length(params.get(vf), 10000):
-			return {"error": "errors.value_too_long", "code": 400}
-	name = params.get("name")
-	viewtype = params.get("viewtype")
-	filter_str = params.get("filter")
-	columns = params.get("columns")
-	rows = params.get("rows")
-	fields = params.get("fields")
-	sort = params.get("sort")
-	direction = params.get("direction")
-	if name != None and name.strip() != "":
-		row_set("views", "project=? and id=?", [project_id, view_id], {"name": name.strip()})
-	if viewtype != None and viewtype != "":
-		if viewtype not in ["board", "list"]:
-			return {"error": "errors.invalid_view_type", "code": 400}
-		row_set("views", "project=? and id=?", [project_id, view_id], {"viewtype": viewtype})
-	if filter_str != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"filter": filter_str})
-	if columns != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"columns": columns})
-	if rows != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"rows": rows})
+# view_lists(project_id, view_id, fields, classes, handle) writes a view's
+# field and class lists, each comma-separated, None leaving that list as it is.
+def view_lists(project_id, view_id, fields, classes, handle):
 	if fields != None:
-		row_remove("view_fields", "project=? and view=?", [project_id, view_id])
+		row_remove("view_fields", "project=? and view=?", [project_id, view_id], handle)
 		for i, field in enumerate(fields.split(",")):
 			if field.strip():
-				row_merge("view_fields", ["project", "view", "field"], {"project": project_id, "view": view_id, "field": field.strip(), "rank": i})
-	if sort != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"sort": sort})
-	if direction != None and direction != "":
-		if direction not in ["asc", "desc"]:
-			return {"error": "errors.invalid_direction", "code": 400}
-		row_set("views", "project=? and id=?", [project_id, view_id], {"direction": direction})
-	border = params.get("border")
-	if border != None:
-		row_set("views", "project=? and id=?", [project_id, view_id], {"border": border})
-	view_classes_input = params.get("classes")
-	if view_classes_input != None:
-		row_remove("view_classes", "project=? and view=?", [project_id, view_id])
-		if view_classes_input:
-			cls_ids = [c.strip() for c in view_classes_input.split(",") if c.strip()]
-			for cls_id in cls_ids:
-				row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": view_id, "class": cls_id})
-	updated = mochi.db.row("select * from views where project=? and id=?", project_id, view_id)
-	if updated:
-		view_fields = mochi.db.rows("select field from view_fields where project=? and view=? order by rank", project_id, view_id) or []
-		updated_fields = ",".join([vf["field"] for vf in view_fields])
-		broadcast_event(project_id, "view/update", {
-			"project": project_id, "id": view_id,
-			"name": updated["name"], "viewtype": updated["viewtype"],
-			"filter": updated["filter"], "columns": updated["columns"],
-			"rows": updated["rows"], "fields": updated_fields,
-			"sort": updated["sort"], "direction": updated["direction"],
-			"rank": updated["rank"], "border": updated["border"]
-		})
+				row_merge("view_fields", ["project", "view", "field"], {"project": project_id, "view": view_id, "field": field.strip(), "rank": i}, handle)
+	if classes != None:
+		row_remove("view_classes", "project=? and view=?", [project_id, view_id], handle)
+		for class_id in [c.strip() for c in classes.split(",") if c.strip()]:
+			row_merge("view_classes", ["project", "view", "class"], {"project": project_id, "view": view_id, "class": class_id}, handle)
+
+# do_view_update changes a view, for the owner's own action and a subscriber's
+# forwarded one. Every input is judged before the first write (view_refusal),
+# and the writes go in one transaction, so a refused request changes nothing.
+# An empty name, type or direction leaves the one the view has.
+def do_view_update(project_id, project, params):
+	view_id = params.get("view")
+	if type(view_id) != "string" or not view_id:
+		return {"error": "errors.view_id_required", "code": 400}
+	if not mochi.db.exists("select 1 from views where project=? and id=?", project_id, view_id):
+		return {"error": "errors.view_not_found", "code": 404}
+	refusal = view_refusal(project_id, params)
+	if refusal:
+		return refusal
+	updates = {}
+	name = params.get("name")
+	if name != None and name.strip() != "":
+		updates["name"] = name.strip()
+	for key in ["viewtype", "direction"]:
+		if params.get(key):
+			updates[key] = params[key]
+	for key in ["filter", "columns", "rows", "sort", "border"]:
+		if params.get(key) != None:
+			updates[key] = params[key]
+	if params.get("show") != None:
+		updates["show"] = view_show(params["show"])
+	handle = mochi.db.transaction()
+	if updates:
+		row_set("views", "project=? and id=?", [project_id, view_id], updates, handle)
+	view_lists(project_id, view_id, params.get("fields"), params.get("classes"), handle)
+	handle.commit()
+	payload = view_payload(project_id, view_id)
+	if payload:
+		broadcast_event(project_id, "view/update", payload)
 	return {"success": True}
 
 def do_view_delete(project_id, project, params):
 	view_id = params.get("view")
-	if not view_id:
+	if type(view_id) != "string" or not view_id:
 		return {"error": "errors.view_id_required", "code": 400}
 	count = mochi.db.row("select count(*) as cnt from views where project=?", project_id)
 	if count and count["cnt"] <= 1:
 		return {"error": "errors.cannot_delete_the_last_view", "code": 400}
-	row_remove("view_fields", "project=? and view=?", [project_id, view_id])
-	row_remove("view_classes", "project=? and view=?", [project_id, view_id])
-	row_remove("views", "project=? and id=?", [project_id, view_id])
+	view_remove(project_id, view_id)
 	broadcast_event(project_id, "view/delete", {"project": project_id, "id": view_id})
 	return {"success": True}
 
+# view_remove(project_id, view_id) deletes a view: its field and class rows
+# first, since both reference the view (their foreign keys), then the view.
+# The owner's delete and a replica's view/delete both go through here.
+def view_remove(project_id, view_id):
+	handle = mochi.db.transaction()
+	row_remove("view_fields", "project=? and view=?", [project_id, view_id], handle)
+	row_remove("view_classes", "project=? and view=?", [project_id, view_id], handle)
+	row_remove("views", "project=? and id=?", [project_id, view_id], handle)
+	handle.commit()
+
 def do_view_reorder(project_id, project, params):
-	order_str = params.get("order", "")
+	order_str = params.get("order") or ""
+	if type(order_str) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	order = [v.strip() for v in order_str.split(",") if v.strip()]
 	for i, view_id in enumerate(order):
 		row_set("views", "project=? and id=?", [project_id, view_id], {"rank": i})
 	broadcast_event(project_id, "view/reorder", {"project": project_id, "order": order})
 	return {"success": True}
 
-# Internal: subscribe `user` to project `project_id`. Idempotent.
-# Returns {"fingerprint": fp, "subscribed": bool} or {"error": key, "code": N}.
-def _subscribe_to_project(user, project_id, server):
-	user_id = user.identity.id
-	started = mochi.time.now()
-
-	if not mochi.text.valid(project_id, "entity"):
-		return {"error": "errors.invalid_project_id", "code": 400}
-
-	# An existing row is a subscription, or our own project, which needs none.
-	if mochi.db.exists("select id from projects where id=?", project_id):
-		fp = mochi.entity.fingerprint(project_id) or ""
-		return {"fingerprint": fp, "subscribed": True}
-
-	schema = None
-	project_name = ""
-	project_desc = ""
-	project_prefix = "PROJ"
-	if server:
-		peer = mochi.remote.peer(server)
-		if not peer:
-			return {"error": "errors.unable_to_connect_to_server", "code": 502}
-		response = remote_dict(mochi.remote.request(project_id, "projects", "information", {"project": project_id}, peer))
-		if not response:
-			return {"error": "errors.remote", "code": 502}
-		if response.get("error"):
-			if response.get("transport"):
-				return {"error": "errors.remote", "code": remote_status(response, 502)}
-			return {"error": response["error"], "code": remote_status(response, 404)}
-		project_name = response.get("name", "")
-		project_desc = response.get("description", "")
-		project_prefix = response.get("prefix", "PROJ")
-		schema = schema_fetch(project_id, peer, SCHEMA_START)
-	else:
-		directory = mochi.directory.get(project_id)
-		if directory == None or len(directory) == 0:
-			return {"error": "errors.unable_to_find_project_in_directory", "code": 404}
-		project_name = directory.get("name", "")
-		server = directory.get("location", "")
-		if server:
-			peer = mochi.remote.peer(server)
-			if peer:
-				response = remote_dict(mochi.remote.request(project_id, "projects", "information", {"project": project_id}, peer))
-				if response and not response.get("error"):
-					project_name = response.get("name", project_name)
-					project_desc = response.get("description", "")
-					project_prefix = response.get("prefix", "PROJ")
-				schema = schema_fetch(project_id, peer, SCHEMA_START)
-
-	now = mochi.time.now()
-	fp = mochi.entity.fingerprint(project_id) or ""
-
-	# populated=0 until the schema pull below reaches its last part, or every
-	# chunk of the owner's sync/batch has landed (event_sync_batch).
-	row_merge("projects", ["id"], {"id": project_id, "name": project_name, "description": project_desc, "prefix": project_prefix, "owner": 0, "server": server or "", "fingerprint": fp, "created": now, "updated": now, "populated": 0})
-
-	# Subscribe before the schema is applied, so a pull that stops short still
-	# leaves a subscription the owner's sync batch fills.
-	mochi.message.send(p2p_headers(user_id, project_id, "subscribe"), {"name": user.identity.name})
-	mochi.broadcast.touch(project_id)
-
-	# The first part, and the rest to a continuation straight away (a budget
-	# of 0): the app that asked is waiting on this service call, which gives up
-	# after 30 seconds, and each further part may take that long.
-	if schema and not schema.get("error"):
-		pull = schema_begin(project_id, False)
-		schema_claim(project_id, pull)
-		insert_schema(project_id, schema, peer, started, None, 0, 0, pull)
-
-	return {"fingerprint": fp, "subscribed": False}
-
-# Internal: forward an action to the project owner via P2P. Used by the
-# subscriber-side helpers below; mirrors `forward_to_owner` but takes raw
-# args so it can be called from event handlers too.
-def _forward_to_owner(user, project_id, action_name, params):
-	server_row = mochi.db.row("select server from projects where id=?", project_id)
-	server = server_row["server"] if server_row else ""
-	peer = mochi.remote.peer(server) if server else None
-	result = remote_dict(mochi.remote.request(project_id, "projects", "request", {
-		"action": action_name,
-		"params": params,
-		"name": user.identity.name,
-	}, peer))
-	if not result:
-		return {"error": "errors.could_not_reach_project_owner", "code": 502}
-	if result.get("error"):
-		return {"error": result["error"], "code": remote_status(result, 500)}
-	return {"data": result}
-
 # Internal: create an object in `project_id`, subscriber-side. Optional `values`
 # dict of field id to string travels with the create (used by help to set
 # category="bug" / "feature" on tickets); a value the owner refuses creates
 # nothing. Returns {"id", "number", "readable", "fingerprint"} or {"error", "code"}.
 def _create_project_object(user, project_id, obj_class, title, parent="", values={}):
-	if len(title) > 500:
+	if type(title) != "string" or check_length(title, 500):
 		return {"error": "errors.title_too_long", "code": 400}
 	if type(values) != "dict":
 		return {"error": "errors.invalid_value", "code": 400}
@@ -10576,7 +11568,6 @@ def _create_project_object(user, project_id, obj_class, title, parent="", values
 	project = get_project(project_id)
 	if not project:
 		return {"error": "errors.project_not_found", "code": 404}
-	owner = project["owner"] == 1
 
 	title_field_row = mochi.db.row("select title from classes where project=? and id=?", project_id, obj_class)
 	title_field = title_field_row["title"] if title_field_row else ""
@@ -10603,24 +11594,9 @@ def _create_project_object(user, project_id, obj_class, title, parent="", values
 		if first:
 			filled[fid] = first["id"]
 
-	if owner:
-		# Our own project: create here through the same helper a forwarded
-		# object/create reaches, under the same write gate.
-		if not check_project_access(user.identity.id, project_id, "write"):
-			return {"error": "errors.access_denied", "code": 403}
-		d = do_object_create(project_id, project, {"class": obj_class, "title": title, "parent": parent, "values": filled}, user.identity.id)
-		if "error" in d:
-			return {"error": d["error"], "code": d.get("code", 500)}
-	else:
-		forward_result = _forward_to_owner(user, project_id, "object/create", {
-			"project": project_id, "class": obj_class, "title": title, "parent": parent, "values": filled,
-		})
-		if "error" in forward_result:
-			return {"error": forward_result["error"], "code": forward_result["code"]}
-
-		d = forward_result.get("data", {})
-		if not object_replicate(project_id, d, obj_class, parent, title, title_field, user.identity.id):
-			return {"error": "errors.no_object_returned", "code": 502}
+	d = object_create(user, project_id, project, {"class": obj_class, "title": title, "parent": parent, "values": filled})
+	if d.get("error"):
+		return d
 
 	return {
 		"id": d["id"],
@@ -10629,43 +11605,46 @@ def _create_project_object(user, project_id, obj_class, title, parent="", values
 		"fingerprint": mochi.entity.fingerprint(project_id) or "",
 	}
 
+# object_create(user, project_id, project, params) -> the created object, as its
+# owner answers ({"id", "number", "readable", "values", ...}), or {"error",
+# "code", "args"}: create an object of params' class, under its parent, with
+# its title and values, for user. In a project this user owns it is made here,
+# under the write gate a forwarded create meets; in another, its owner makes
+# it, and this replica writes what the owner answers. The create action and the
+# service event another app sends both run it.
+def object_create(user, project_id, project, params):
+	if project["owner"] == 1:
+		if not check_project_access(user.identity.id, project_id, "write"):
+			return {"error": "errors.access_denied", "code": 403}
+		return do_object_create(project_id, project, params, user.identity.id)
+	result = owner_request(user, project_id, "object/create", dict(params, project=project_id))
+	if result.get("error"):
+		return result
+	title_field_row = mochi.db.row("select title from classes where project=? and id=?", project_id, params["class"])
+	title_field = title_field_row["title"] if title_field_row else ""
+	if not object_replicate(project_id, result["data"], params["class"], params["parent"], params["title"], title_field, user.identity.id):
+		return {"error": "errors.no_object_returned", "code": 502}
+	return result["data"]
+
 # Internal: post a comment on an object on behalf of `user`, subscriber-side.
 # Returns {"id"} or {"error", "code"}.
 def _create_project_comment(user, project_id, object_id, content):
-	if not content or not content.strip():
-		return {"error": "errors.content_is_required", "code": 400}
-	if len(content) > 50000:
-		return {"error": "errors.content_too_long", "code": 400}
-
-	if not mochi.db.row("select id from objects where id=? and project=?", object_id, project_id):
-		return {"error": "errors.object_not_found", "code": 404}
-
-	user_id = user.identity.id
-	user_name = user.identity.name
-
-	# Our own project: the comment lands through the helper a forwarded
-	# comment/create reaches, which also fans it out to subscribers.
 	project = get_project(project_id)
-	if project and project["owner"] == 1:
-		result = do_comment_create(project_id, project, {"object": object_id, "content": content, "parent": ""}, user_id, user_name)
-		if "error" in result:
-			return {"error": result["error"], "code": result.get("code", 500)}
-		return {"id": result["id"]}
-
-	comment_id = mochi.uid()
-	now = mochi.time.now()
-
-	comment_merge({"id": comment_id, "object": object_id, "parent": "", "author": user_id, "name": user_name, "content": content.strip(), "created": now, "edited": 0})
-	mochi.message.send(
-		{"from": user_id, "to": project_id, "service": "projects", "event": "comment/submit"},
-		{"id": comment_id, "object": object_id, "parent": "", "content": content.strip(), "name": user_name}
-	)
-	row_merge("watchers", ["object", "user"], {"object": object_id, "user": user_id, "created": now})
-
-	return {"id": comment_id}
+	if not project:
+		return {"error": "errors.project_not_found", "code": 404}
+	# The paths the comment action takes: made here in our own project, and
+	# submitted to the owner of another.
+	params = {"object": object_id, "parent": "", "content": content}
+	if project["owner"] == 1:
+		result = do_comment_create(project_id, project, params, user.identity.id, user.identity.name)
+	else:
+		result = comment_submit(user, project_id, params)
+	if result.get("error"):
+		return result
+	return {"id": result["id"]}
 
 # Read-only accessibility check for project_id on behalf of user:
-# _subscribe_to_project's resolution steps without writing anything; the
+# project_subscribe's resolution steps without writing anything; the
 # access/check probe proves the owner is reachable and the user holds write
 # access. Returns {"fingerprint", "subscribed"} or {"error", "code"}.
 def _check_project(user, project_id):
@@ -10742,7 +11721,7 @@ def event_app_subscribe(e):
 		e.write({"error": "errors.access_denied", "code": 403})
 		return
 	project_id = e.content("project") or ""
-	result = _subscribe_to_project(e.user, project_id, "")
+	result = project_subscribe(e.user, project_id)
 	if "error" in result:
 		e.write({"error": result["error"], "code": result["code"]})
 		return
@@ -10765,7 +11744,7 @@ def event_app_object_create(e):
 	body = e.content("body") or ""
 	values = e.content("values") or {}
 
-	sub_result = _subscribe_to_project(e.user, project_id, "")
+	sub_result = project_subscribe(e.user, project_id)
 	if "error" in sub_result:
 		e.write({"error": sub_result["error"], "code": sub_result["code"]})
 		return

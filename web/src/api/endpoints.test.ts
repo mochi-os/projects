@@ -91,9 +91,10 @@ describe('endpoints.projects', () => {
   // A project, object, request or repository id comes from the route or from
   // another server, so each goes in through path: one holding `../delete`, a
   // query or a slash would otherwise aim the request at another action. Core
-  // routes on the decoded path, so a slash is refused rather than encoded.
+  // keeps an encoded slash inside its segment, so only the dot segments and
+  // the empty id are refused.
   describe('hostile ids', () => {
-    const REFUSED = ['../delete', 'a/b', '.', '..', '']
+    const REFUSED = ['.', '..', '']
 
     it('are refused by every builder', () => {
       for (const id of REFUSED) {
@@ -116,6 +117,12 @@ describe('endpoints.projects', () => {
       )
       expect(endpoints.projects.repositoryDiff('x#y')).toBe(
         '-/repositories/x%23y/diff'
+      )
+      expect(
+        endpoints.projects.requestDelete('proj1', 'obj1', '../delete')
+      ).toBe('proj1/-/objects/obj1/requests/..%2Fdelete/delete')
+      expect(endpoints.projects.repositoryMerge('a/b')).toBe(
+        '-/repositories/a%2Fb/merge'
       )
     })
   })

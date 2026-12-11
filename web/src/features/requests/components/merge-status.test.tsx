@@ -26,6 +26,16 @@ describe('MergeStatus', () => {
     expect(await screen.findByText('Ready to merge')).toBeInTheDocument()
   })
 
+  it('counts the commits ahead and behind as plurals in the user number format', async () => {
+    vi.mocked(projectsApi.checkMerge).mockResolvedValue({
+      data: { mergeable: true, conflicts: [], ahead: 1234, behind: 1 },
+    })
+    render(<MergeStatus repositoryId='repo1' source='feature' target='main' />)
+    expect(
+      await screen.findByText('+1,234 ahead, 1 behind')
+    ).toBeInTheDocument()
+  })
+
   it('shows the reason a check failed instead of a verdict on the branches', async () => {
     // The action answers an error status with the reason when the branches
     // were never compared: "Cannot merge automatically" would be a claim about

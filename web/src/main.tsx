@@ -7,10 +7,8 @@ import ReactDOM from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
 import {
-  CommandMenu,
   createQueryClient,
   RouteError,
-  SearchProvider,
   ThemeProvider,
   getAppBasepath,
   createAppHistory,
@@ -171,10 +169,7 @@ if (!rootElement.innerHTML) {
       <QueryClientProvider client={queryClient}>
         <I18nProvider catalogs={catalogs}>
           <ThemeProvider>
-            <SearchProvider>
-              <RouterProvider router={router} />
-              <CommandMenu sidebarData={{ navGroups: [] }} />
-            </SearchProvider>
+            <RouterProvider router={router} />
           </ThemeProvider>
         </I18nProvider>
       </QueryClientProvider>

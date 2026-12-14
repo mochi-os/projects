@@ -1148,6 +1148,15 @@ def database_upgrade(version):
 			mochi.db.execute("alter table views add column show text not null default ''")
 		if "name" not in [c["name"] for c in mochi.db.table("requests")]:
 			mochi.db.execute("alter table requests add column name text not null default ''")
+	if version == 17:
+		# When each identity was last sent the whole project and last renamed
+		# in its roster (event_subscribe), apart from the subscriber row an
+		# unsubscribe deletes, so leaving and joining again resets neither
+		# window. The times the subscriber rows held carry over.
+		mochi.db.execute("create table if not exists pacing ( project text not null, id text not null, sent integer not null default 0, named integer not null default 0, primary key ( project, id ) )")
+		if "sent" in [c["name"] for c in mochi.db.table("subscribers")]:
+			mochi.db.execute("insert or ignore into pacing ( project, id, sent ) select project, id, sent from subscribers where sent>0")
+			mochi.db.execute("alter table subscribers drop column sent")
 
 # Create database with all 18 tables
 def database_create():
@@ -1179,10 +1188,12 @@ def database_create():
 		id text not null,
 		name text not null default '',
 		subscribed integer not null,
-		sent integer not null default 0,
 		primary key (project, id)
 	)""")
 	mochi.db.execute("create index if not exists subscribers_id on subscribers(id)")
+	# When each identity was last sent the whole project and last renamed in
+	# its roster, which an unsubscribe leaves in place (event_subscribe)
+	mochi.db.execute("create table if not exists pacing ( project text not null, id text not null, sent integer not null default 0, named integer not null default 0, primary key ( project, id ) )")
 
 	# 3. classes - object classes (Task, Subproject, Pull Request, etc.)
 	mochi.db.execute("""create table if not exists classes (
@@ -1617,6 +1628,7 @@ def purge_project(project_id):
 	handle.execute("delete from hierarchy where project=?", project_id)
 	handle.execute("delete from classes where project=?", project_id)
 	handle.execute("delete from subscribers where project=?", project_id)
+	handle.execute("delete from pacing where project=?", project_id)
 	handle.execute("delete from chunks where project=?", project_id)
 	handle.execute("delete from projects where id=?", project_id)
 	handle.commit()
@@ -8420,30 +8432,50 @@ def event_subscribe(e):
 		return
 
 	now = mochi.time.now()
-	existing = mochi.db.row("select name, sent from subscribers where project=? and id=?", project_id, subscriber_id)
-	row_merge("subscribers", ["project", "id"], {"project": project_id, "id": subscriber_id, "name": name, "subscribed": now})
+	# When this identity was last sent the project and last renamed in the
+	# roster, kept where an unsubscribe does not reach, so leaving and joining
+	# again resets neither window. Rows past both windows bound nothing, and
+	# each subscribe clears them.
+	mochi.db.execute("delete from pacing where sent<? and named<?", now - snapshot_seconds, now - snapshot_seconds)
+	paced = mochi.db.row("select sent, named from pacing where project=? and id=?", project_id, subscriber_id)
+	sent = paced["sent"] if paced else 0
+	named = paced["named"] if paced else 0
+	existing = mochi.db.row("select name from subscribers where project=? and id=?", project_id, subscriber_id)
+	# A new member is stored and the roster told at once. A new name for a
+	# member already held waits out snapshot_seconds from when the roster was
+	# last told of them: each costs a broadcast to every member, and an
+	# identity alternating two names would spend the owner's broadcast budget,
+	# refusing every change the owner's projects make. The next subscribe
+	# after the window, and every schema pull, carry the current name. A
+	# subscribe that changes nothing writes nothing.
+	joined = not existing
+	renamed = existing and existing["name"] != name and now - named >= snapshot_seconds
+	# Each snapshot reads and queues the whole project, so a member repeating
+	# the event, or leaving and joining again, would otherwise have it read
+	# and sent each time. A replica that needs it sooner pulls the schema's
+	# parts itself, which are bounded and checked part by part.
+	snapshot = now - sent >= snapshot_seconds
+	if joined:
+		row_merge("subscribers", ["project", "id"], {"project": project_id, "id": subscriber_id, "name": name, "subscribed": now})
+	elif renamed:
+		row_set("subscribers", "project=? and id=?", [project_id, subscriber_id], {"name": name})
+	if joined or renamed or snapshot:
+		row_merge("pacing", ["project", "id"], {"project": project_id, "id": subscriber_id, "sent": now if snapshot else sent, "named": now if joined or renamed else named})
 	# Record them for replay now rather than waiting for the next broadcast to
 	# do it, so a gap opening before that can still be healed.
 	mochi.broadcast.subscriber.add(project_id, subscriber_id)
 
-	# Update project timestamp
-	row_set("projects", "id=?", [project_id], {"updated": now})
-	# Send websocket notification for real-time UI updates
-	fingerprint = mochi.entity.fingerprint(project_id)
-	if fingerprint:
-		mochi.websocket.write(fingerprint, {"type": "project/update", "project": project_id})
-
-	# The other members hold the roster too: a new member, or a new name.
-	if not existing or existing["name"] != name:
+	if joined or renamed:
+		# Update project timestamp
+		row_set("projects", "id=?", [project_id], {"updated": now})
+		# Send websocket notification for real-time UI updates
+		fingerprint = mochi.entity.fingerprint(project_id)
+		if fingerprint:
+			mochi.websocket.write(fingerprint, {"type": "project/update", "project": project_id})
+		# The other members hold the roster too: a new member, or a new name.
 		broadcast_event(project_id, "member/add", {"project": project_id, "id": subscriber_id, "name": name})
 
-	# Sync all existing project data to a new subscriber, or to one last sent it
-	# longer ago than snapshot_seconds: each subscribe reads and queues the
-	# whole project, so a member repeating the event would otherwise have it
-	# read and sent again each time. A replica that needs it sooner pulls the
-	# schema's parts itself, which are bounded and checked part by part.
-	if not existing or now - (existing["sent"] or 0) >= snapshot_seconds:
-		row_set("subscribers", "project=? and id=?", [project_id, subscriber_id], {"sent": now})
+	if snapshot:
 		send_project_data(project_id, subscriber_id)
 
 # snapshot_seconds: the shortest time between two whole-project snapshots

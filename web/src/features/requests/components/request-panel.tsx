@@ -332,8 +332,15 @@ function RequestItem({
 
   // The merge names its request, so the server records it merged in the same
   // call, and the request is read again. A client never sets the status
-  // itself: the server refuses "merged" from anything but a merge.
-  const handleMergeComplete = () => {
+  // itself: the server refuses "merged" from anything but a merge. Where the
+  // project's owner did not record it, the member's server asks it again, and
+  // the request stays open until it does.
+  const handleMergeComplete = (recorded: boolean) => {
+    if (!recorded) {
+      toast.warning(
+        t`The branches were merged, but the merge request could not be marked merged yet.`
+      )
+    }
     onMerged()
   }
 

@@ -217,13 +217,14 @@ def notifications_forget(ids):
 # object_url(project_id, object_id="") -> the address of an item of a project,
 # of the project where no item is named, or of the app where the project has no
 # fingerprint. The path the app is served on is its manifest's and the user's
-# (mochi.app.url), not a literal.
+# (mochi.app.url), not a literal. An item is named only by an id in the shape
+# mochi.uid() mints, so no caller can hand the address a path of its own.
 def object_url(project_id, object_id=""):
 	prefix = "/" + mochi.app.url()
 	fp = mochi.entity.fingerprint(project_id)
 	if not fp:
 		return prefix
-	return prefix + "/" + fp + ("/" + object_id if object_id else "")
+	return prefix + "/" + fp + ("/" + object_id if identifier(object_id) else "")
 
 # Helper to create P2P message headers
 def p2p_headers(from_id, to_id, event):
@@ -350,7 +351,7 @@ def subscribers_revalidate(project_id):
 		removed.append(s["id"])
 	if removed:
 		for member in removed:
-			broadcast_event(project_id, "member/remove", {"project": project_id, "id": member})
+			roster_change(project_id, member)
 		row_set("projects", "id=?", [project_id], {"updated": mochi.time.now()})
 		fingerprint = mochi.entity.fingerprint(project_id)
 		if fingerprint:
@@ -377,7 +378,54 @@ def subscriber_drop(entity):
 		if get_owner_identity(row["project"]) == entity:
 			continue
 		subscriber_remove(row["project"], entity)
-		broadcast_event(row["project"], "member/remove", {"project": row["project"], "id": entity})
+		roster_change(row["project"], entity)
+
+# The seconds a project's members wait, after one roster broadcast, before the
+# next (roster_change); and the most members one names, the rest left for the
+# next. Each broadcast is one send to every member, so a member leaving and
+# joining over and over, or identities minted to subscribe once each, cost the
+# owner one fan-out a window however many there are.
+ROSTER_WAIT = 60
+ROSTER_LIMIT = 500
+
+# roster_change(project_id, member): member joined, was renamed in or left the
+# roster of a project this user owns. The other members hear of it in one
+# member/roster broadcast (roster_send): at once where none went within the
+# last ROSTER_WAIT seconds, else when that window ends, together with every
+# change made meanwhile. Members also take the whole roster on every schema
+# pull and sync batch.
+def roster_change(project_id, member):
+	mochi.db.execute("insert or ignore into roster ( project, id ) values ( ?, ? )", project_id, member)
+	if not schema_pending(project_id, "schedule_roster"):
+		roster_send(project_id)
+
+# roster_send(project_id): tell a project's members of the roster changes held
+# for it, each member named once as the roster now stands (added with their
+# name, or removed), and hold the next broadcast back for ROSTER_WAIT seconds.
+def roster_send(project_id):
+	if not mochi.db.exists("select 1 from projects where id=? and owner=1", project_id):
+		mochi.db.execute("delete from roster where project=?", project_id)
+		return
+	members = [row["id"] for row in mochi.db.rows("select id from roster where project=? limit ?", project_id, ROSTER_LIMIT) or []]
+	if not members:
+		return
+	marks = ", ".join(["?"] * len(members))
+	mochi.db.execute("delete from roster where project=? and id in (" + marks + ")", [project_id] + members)
+	names = {row["id"]: row["name"] for row in mochi.db.rows("select id, name from subscribers where project=? and id in (" + marks + ")", [project_id] + members) or []}
+	added = [{"id": member, "name": names[member]} for member in members if member in names]
+	removed = [member for member in members if member not in names]
+	broadcast_event(project_id, "member/roster", {"project": project_id, "added": added, "removed": removed})
+	mochi.schedule.after("schedule_roster", {"project": project_id}, development("roster/wait", ROSTER_WAIT))
+
+# schedule_roster(e): the end of a roster broadcast's window, which sends the
+# changes held meanwhile, if any, and opens another window after them.
+def schedule_roster(e):
+	if e.source != "schedule":
+		return
+	project_id = e.data.get("project", "")
+	if not mochi.text.valid(project_id, "entity"):
+		return
+	roster_send(project_id)
 
 # error_message_timeout: core calls this when a fan-out to a subscriber aged
 # out undelivered. Remove them only when the directory shows no host left
@@ -1157,8 +1205,13 @@ def database_upgrade(version):
 		if "sent" in [c["name"] for c in mochi.db.table("subscribers")]:
 			mochi.db.execute("insert or ignore into pacing ( project, id, sent ) select project, id, sent from subscribers where sent>0")
 			mochi.db.execute("alter table subscribers drop column sent")
+	if version == 18:
+		# The members whose place in an owned project's roster changed since
+		# its members were last told, so one member/roster broadcast a window
+		# carries them all (roster_change).
+		mochi.db.execute("create table if not exists roster ( project text not null, id text not null, primary key ( project, id ) )")
 
-# Create database with all 18 tables
+# Create database with all its tables
 def database_create():
 	# 1. projects - the container, a Mochi entity
 	mochi.db.execute("""create table if not exists projects (
@@ -1194,6 +1247,9 @@ def database_create():
 	# When each identity was last sent the whole project and last renamed in
 	# its roster, which an unsubscribe leaves in place (event_subscribe)
 	mochi.db.execute("create table if not exists pacing ( project text not null, id text not null, sent integer not null default 0, named integer not null default 0, primary key ( project, id ) )")
+	# The members whose place in an owned project's roster changed since its
+	# members were last told (roster_change)
+	mochi.db.execute("create table if not exists roster ( project text not null, id text not null, primary key ( project, id ) )")
 
 	# 3. classes - object classes (Task, Subproject, Pull Request, etc.)
 	mochi.db.execute("""create table if not exists classes (
@@ -1629,6 +1685,7 @@ def purge_project(project_id):
 	handle.execute("delete from classes where project=?", project_id)
 	handle.execute("delete from subscribers where project=?", project_id)
 	handle.execute("delete from pacing where project=?", project_id)
+	handle.execute("delete from roster where project=?", project_id)
 	handle.execute("delete from chunks where project=?", project_id)
 	handle.execute("delete from projects where id=?", project_id)
 	handle.commit()
@@ -3620,6 +3677,11 @@ def forward_to_owner(a, project_id, action, params, handled=None):
 # The action handlers (forward_to_owner) and the service events other apps
 # send both forward through here.
 def owner_request(user, project_id, action, params):
+	return owner_ask(user.identity.name, project_id, action, params)
+
+# owner_ask(name, project_id, action, params): owner_request for a caller
+# known by display name alone, as a scheduled task is.
+def owner_ask(name, project_id, action, params):
 	server_row = mochi.db.row("select server from projects where id=?", project_id)
 	server = server_row["server"] if server_row else ""
 	peer = mochi.remote.peer(server) if server else None
@@ -3628,7 +3690,7 @@ def owner_request(user, project_id, action, params):
 	result = remote_dict(mochi.remote.request(project_id, "projects", "request", {
 		"action": action,
 		"params": params,
-		"name": user.identity.name,
+		"name": name,
 	}, peer))
 	if not result:
 		return {"error": "errors.could_not_reach_project_owner", "code": 502, "args": {}}
@@ -6486,25 +6548,73 @@ def action_repositories_merge(a):
 	if result.get("error"):
 		return repositories_refusal(a, result)
 	answer = dict(result)
+	# "recorded" answers whether the request a merge names is now merged: True
+	# once recorded, False where it is not (no merge done, or the owner not
+	# answering yet), and absent only where no request was named.
+	if request_id:
+		answer["recorded"] = False
 	if request_id and answer.get("success") == True:
 		if project["owner"] == 1:
 			request_merged(project_id, request_id)
 			answer["recorded"] = True
-		elif merged_record(a.user, project_id, request_id):
+		else:
 			# The owner records it and tells its subscribers, this host among
-			# them. A refusal leaves the merge done and "recorded" absent.
-			answer["recorded"] = True
+			# them. One it could not reach or that refused is asked again from
+			# a scheduled task, so the request reaches merged without the user.
+			problem = merged_record(a.user.identity.name, project_id, request_id)
+			if not problem:
+				answer["recorded"] = True
+			elif merged_retry(problem):
+				mochi.schedule.after("schedule_merged", {"project": project_id, "request": request_id, "name": a.user.identity.name, "attempt": 1}, development("merged/wait", MERGED_WAIT))
 	return {"data": answer}
 
-# merged_record(user, project_id, request_id) -> whether the owner of a project
-# this user is a member of recorded a request merged, as the merge that
-# completes it asks (request/merged). An owner from before that action knows
-# only request/update with the status, which a client may no longer send.
-def merged_record(user, project_id, request_id):
-	recorded = owner_request(user, project_id, "request/merged", {"project": project_id, "request": request_id})
+# The seconds a member's server waits before asking a project's owner again to
+# record a request merged, scaled by the square of the attempt, and the attempts
+# it makes: about three and a half hours in all.
+MERGED_WAIT = 60
+MERGED_ATTEMPTS = 8
+
+# merged_record(name, project_id, request_id) -> None once the owner of a
+# project this user is a member of recorded a request merged, as the merge that
+# completes it asks (request/merged), else its refusal ({"error", "code"}). An
+# owner from before that action knows only request/update with the status,
+# which a client may no longer send. name is the user's display name, which is
+# all of the user a request to the owner carries. Fault point "fail/record":
+# the owner does not answer.
+def merged_record(name, project_id, request_id):
+	if development("fail/record", False):
+		return {"error": "errors.could_not_reach_project_owner", "code": 502}
+	recorded = owner_ask(name, project_id, "request/merged", {"project": project_id, "request": request_id})
 	if recorded.get("error") == "errors.unknown_action":
-		recorded = owner_request(user, project_id, "request/update", {"project": project_id, "request": request_id, "status": "merged"})
-	return not recorded.get("error")
+		recorded = owner_ask(name, project_id, "request/update", {"project": project_id, "request": request_id, "status": "merged"})
+	return recorded if recorded.get("error") else None
+
+# merged_retry(problem) -> whether a refusal to record a request merged is
+# worth asking again: an owner out of reach may answer later, where one that
+# answered with a refusal of its own (no access, no such request) will not.
+def merged_retry(problem):
+	return problem.get("code", 502) == 502
+
+# schedule_merged(e): ask the owner again to record a request merged that a
+# member's merge completed while the owner was out of reach (merged_record),
+# until it does, refuses, the request reads merged here, or the attempts run
+# out.
+def schedule_merged(e):
+	if e.source != "schedule":
+		return
+	project_id = e.data.get("project", "")
+	request_id = e.data.get("request", "")
+	attempt = number(e.data.get("attempt"), 0)
+	if not mochi.text.valid(project_id, "entity") or not identifier(request_id) or attempt < 1:
+		return
+	if not mochi.db.exists("select 1 from projects where id=? and owner=0", project_id):
+		return
+	if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=? and r.status!='merged'", request_id, project_id):
+		return
+	problem = merged_record(text(e.data.get("name")), project_id, request_id)
+	if not problem or not merged_retry(problem) or attempt >= MERGED_ATTEMPTS:
+		return
+	mochi.schedule.after("schedule_merged", {"project": project_id, "request": request_id, "name": text(e.data.get("name")), "attempt": attempt + 1}, development("merged/wait", MERGED_WAIT) * (attempt + 1) * (attempt + 1))
 
 # request_merged(project_id, request_id): record a merge request this host owns
 # as merged and tell subscribers, as request/update does.
@@ -7334,6 +7444,16 @@ def event_schema(e):
 	project_id = e.header("to")
 	# Development value "hold/part": the seconds the owner takes over a part.
 	development_hold("hold/part")
+	# A schema request is addressed to an entity, not vouched for by core, so
+	# who asks and what they name are checked before the write lock below is
+	# taken: a peer with no access must not queue among the owner's writers.
+	if not mochi.db.exists("select 1 from projects where id=? and owner=1", project_id):
+		e.stream.write({"error": "errors.project_not_found"})
+		return
+	requester = e.header("from")
+	if not requester or not check_project_access(requester, project_id, "view"):
+		e.stream.write({"error": "errors.access_denied"})
+		return
 	# A change's events go out before its transaction commits (events_commit),
 	# so a pull one of them set going can arrive while it is still open. Taking
 	# the write lock, which it holds until then, waits for it, so what is read
@@ -7344,11 +7464,6 @@ def event_schema(e):
 	project = mochi.db.row("select id, name, description, prefix from projects where id=? and owner=1", project_id)
 	if not project:
 		e.stream.write({"error": "errors.project_not_found"})
-		return
-
-	requester = e.header("from")
-	if not requester or not check_project_access(requester, project_id, "view"):
-		e.stream.write({"error": "errors.access_denied"})
 		return
 
 	# Project row first so subscribers can reconcile metadata (name /
@@ -7798,13 +7913,13 @@ def schema_keep(project_id, survivors, held, pull):
 		condition, arguments = schema_permit(project_id, pull["id"])
 		for start in range(0, len(rows), SCHEMA_BATCH):
 			batch = rows[start:start + SCHEMA_BATCH]
-			mochi.db.execute("insert or ignore into holdings (project, pull, list, key) select ?, ?, column1, column2 from (values " + ", ".join(["(?, ?)"] * len(batch)) + ") where " + condition, project_id, pull["id"], [value for row in batch for value in row], arguments)
+			mochi.db.execute("insert or ignore into holdings (project, pull, list, key) select ?, ?, column1, column2 from (values " + ", ".join(["(?, ?)"] * len(batch)) + ") where " + condition, [project_id, pull["id"]] + [value for row in batch for value in row] + arguments)
 		return
 	for name in SCHEMA_HELD:
 		keys = [json.encode(key) for key in named[name]]
 		for start in range(0, len(keys), SCHEMA_BATCH):
 			batch = keys[start:start + SCHEMA_BATCH]
-			mochi.db.execute("delete from holdings where project=? and pull=? and list=? and key in (" + ", ".join(["?"] * len(batch)) + ")", project_id, pull["id"], name, batch)
+			mochi.db.execute("delete from holdings where project=? and pull=? and list=? and key in (" + ", ".join(["?"] * len(batch)) + ")", [project_id, pull["id"], name] + batch)
 
 # schema_kept(project_id, pull) -> what a pull's continuations left it to
 # prune, shaped as schema_holdings shapes it: nothing, once a live event
@@ -8472,8 +8587,9 @@ def event_subscribe(e):
 		fingerprint = mochi.entity.fingerprint(project_id)
 		if fingerprint:
 			mochi.websocket.write(fingerprint, {"type": "project/update", "project": project_id})
-		# The other members hold the roster too: a new member, or a new name.
-		broadcast_event(project_id, "member/add", {"project": project_id, "id": subscriber_id, "name": name})
+		# The other members hold the roster too: a new member, or a new name,
+		# told in the window's one roster broadcast.
+		roster_change(project_id, subscriber_id)
 
 	if snapshot:
 		send_project_data(project_id, subscriber_id)
@@ -8506,7 +8622,7 @@ def event_unsubscribe(e):
 	subscriber_remove(project_id, subscriber_id)
 	if not member:
 		return
-	broadcast_event(project_id, "member/remove", {"project": project_id, "id": subscriber_id})
+	roster_change(project_id, subscriber_id)
 	# Update project timestamp
 	row_set("projects", "id=?", [project_id], {"updated": mochi.time.now()})
 	# Send websocket notification
@@ -8572,6 +8688,24 @@ def event_member_remove(e):
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
 		mochi.websocket.write(fp, {"type": "project/update", "project": project_id})
+
+# The owner's roster changes of one window (roster_send): members who joined or
+# were renamed, with their names, and members who left or lost access.
+def event_member_roster(e):
+	project_id = verify_subscription(e)
+	if not project_id:
+		return
+	now = mochi.time.now()
+	for member in sequence(e.content("added"))[:ROSTER_LIMIT]:
+		if type(member) == "dict" and type(member.get("id")) == "string" and mochi.text.valid(member["id"], "entity"):
+			member_write(project_id, member["id"], member.get("name"), now)
+	for member in sequence(e.content("removed"))[:ROSTER_LIMIT]:
+		if type(member) == "string" and mochi.text.valid(member, "entity"):
+			row_remove("subscribers", "project=? and id=?", [project_id, member])
+	fp = mochi.entity.fingerprint(project_id)
+	if fp:
+		mochi.websocket.write(fp, {"type": "project/update", "project": project_id})
+
 # ============================================================================
 # Content Sync Event Handlers (received by subscribers)
 # ============================================================================
@@ -8843,7 +8977,10 @@ def event_object_create(e):
 	if not project_id:
 		return
 	object_id = e.content("id")
-	if type(object_id) != "string" or not object_id:
+	# Only an id in the shape mochi.uid() mints, as the sync batch, the schema
+	# parts and object_replicate take: the id keys the row and is the last
+	# segment of the links the replica's notifications carry.
+	if not identifier(object_id):
 		return
 	# A colliding global id that already belongs to another project, or to a
 	# comment, is a hijack attempt by the sending owner - never let its payload
@@ -8851,14 +8988,15 @@ def event_object_create(e):
 	# foreign_object guard.
 	if foreign_object(object_id, project_id):
 		return
-	class_id = e.content("class") or ""
-	if type(class_id) != "string":
+	class_id = e.content("class")
+	if class_id != None and type(class_id) != "string":
 		return
-	# Skip when the class isn't local yet — objects(project,class) FK would
-	# otherwise abort the handler. Happens when the owner adds a new class
-	# (or option-value, etc.) after the subscriber's last sync; resync
-	# pulls the canonical schema so future events apply cleanly.
-	if class_id and not mochi.db.exists("select 1 from classes where project=? and id=?", project_id, class_id):
+	# Skip when the class isn't local yet, or is missing — objects(project,class)
+	# FK would otherwise abort the handler and hold the project's stream behind
+	# it. Happens when the owner adds a new class (or option-value, etc.) after
+	# the subscriber's last sync; resync pulls the canonical schema so future
+	# events apply cleanly.
+	if not schema_class(project_id, class_id):
 		request_resync(project_id)
 		return
 	version = owner_version(e.content("version"))
@@ -9948,19 +10086,28 @@ def event_request_create(e):
 	if not project_id:
 		return
 	req = e.content("request")
-	if not req:
+	# The owner's request is reduced field by field before any of it is bound:
+	# a value of another type, or a null in a not null column, would abort the
+	# handler and hold every later change of the project behind it.
+	if type(req) != "dict":
+		return
+	request_id = req.get("id")
+	robj = req.get("object")
+	if not identifier(request_id) or not identifier(robj):
 		return
 	# The request's object must be in this project, and its id must not already
 	# belong to another project's request (a colliding id would reassign it).
-	robj = req.get("object", "")
-	if robj and not mochi.db.exists("select 1 from objects where id=? and project=?", robj, project_id):
+	if not mochi.db.exists("select 1 from objects where id=? and project=?", robj, project_id):
 		return
-	if foreign_request(req.get("id", ""), project_id):
+	if foreign_request(request_id, project_id):
 		return
-	row_merge("requests", ["id"], {"id": req.get("id", ""), "object": req.get("object", ""), "type": req.get("type", "merge"), "repository": req.get("repository", ""), "source": req.get("source", ""), "target": req.get("target", ""), "status": req.get("status", "open"), "title": req.get("title", ""), "description": req.get("description", ""), "draft": req.get("draft", 0), "created": req.get("created", mochi.time.now()), "updated": req.get("updated", mochi.time.now()), "name": request_name(req.get("name"))})
+	now = mochi.time.now()
+	status = req.get("status")
+	row = {"id": request_id, "object": robj, "type": text(req.get("type")) or "merge", "repository": text(req.get("repository")), "source": text(req.get("source")), "target": text(req.get("target")), "status": status if type(status) == "string" and status in REQUEST_STATUSES else "open", "title": text(req.get("title")), "description": text(req.get("description")), "draft": 1 if number(req.get("draft")) else 0, "created": number(req.get("created")) or now, "updated": number(req.get("updated")) or now, "name": request_name(req.get("name"))}
+	row_merge("requests", ["id"], row)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
-		mochi.websocket.write(fp, {"type": "request/create", "project": project_id, "request": req})
+		mochi.websocket.write(fp, {"type": "request/create", "project": project_id, "request": row})
 
 # Request updated remotely
 def event_request_update(e):
@@ -9968,18 +10115,35 @@ def event_request_update(e):
 	if not project_id:
 		return
 	req = e.content("request")
-	if not req:
+	# Reduced as event_request_create's: only the fields the event carries, each
+	# in its column's type, are written, and a status only when it is one a
+	# request may have, so an owner that leaves one out keeps the copy's own.
+	if type(req) != "dict":
 		return
-	request_id = req.get("id", "")
-	if not request_id:
+	request_id = req.get("id")
+	if not identifier(request_id):
 		return
 	# Only update a request whose object belongs to this project.
 	if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id):
 		return
-	row_set("requests", "id=?", [request_id], {"repository": req.get("repository", ""), "source": req.get("source", ""), "target": req.get("target", ""), "status": req.get("status", ""), "title": req.get("title", ""), "description": req.get("description", ""), "draft": req.get("draft", 0), "updated": req.get("updated", mochi.time.now()), "name": request_name(req.get("name"))})
+	updates = {}
+	for key in ["repository", "source", "target", "title", "description"]:
+		value = req.get(key)
+		if type(value) == "string":
+			updates[key] = value
+	status = req.get("status")
+	if type(status) == "string" and status in REQUEST_STATUSES:
+		updates["status"] = status
+	draft = number(req.get("draft"), None)
+	if draft != None:
+		updates["draft"] = 1 if draft else 0
+	if "name" in req:
+		updates["name"] = request_name(req.get("name"))
+	updates["updated"] = number(req.get("updated")) or mochi.time.now()
+	row_set("requests", "id=?", [request_id], updates)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
-		mochi.websocket.write(fp, {"type": "request/update", "project": project_id, "request": req})
+		mochi.websocket.write(fp, {"type": "request/update", "project": project_id, "request": dict(updates, id=request_id)})
 
 # Request deleted remotely
 def event_request_delete(e):
@@ -9987,7 +10151,7 @@ def event_request_delete(e):
 	if not project_id:
 		return
 	request_id = e.content("id")
-	if not request_id:
+	if not identifier(request_id):
 		return
 	# Only delete a request whose object belongs to this project.
 	if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id):
@@ -10291,10 +10455,19 @@ def do_object_create(project_id, project, params, user_id):
 	obj_class = params.get("class")
 	if not obj_class:
 		return {"error": "errors.class_is_required", "code": 400}
+	# A forwarded create's params are a member's JSON: a class or a parent
+	# that is not text is refused before either is bound or judged, as
+	# do_object_update and do_object_move refuse a parent.
+	if type(obj_class) != "string":
+		return {"error": "errors.invalid_class", "code": 400}
+	parent = params.get("parent")
+	if parent == None:
+		parent = ""
+	if type(parent) != "string":
+		return {"error": "errors.invalid_value", "code": 400}
 	class_row = mochi.db.row("select id from classes where project=? and id=?", project_id, obj_class)
 	if not class_row:
 		return {"error": "errors.invalid_class", "code": 400}
-	parent = params.get("parent", "")
 	title = params.get("title") or ""
 	if type(title) != "string":
 		return {"error": "errors.invalid_value", "code": 400}

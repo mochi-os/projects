@@ -14,6 +14,12 @@ import projectsApi from '@/api/projects'
 import { RequestPanel } from './request-panel'
 import type { RequestData } from '@/types'
 
+const toastWarning = vi.hoisted(() => vi.fn())
+vi.mock('@mochi/web', async (importOriginal) => {
+  const web = await importOriginal<typeof import('@mochi/web')>()
+  return { ...web, toast: { ...web.toast, warning: toastWarning } }
+})
+
 vi.mock('@/api/projects', () => ({
   default: {
     getRepositoryBranches: vi.fn(),
@@ -212,6 +218,7 @@ describe('RequestPanel merging', () => {
     expect(vi.mocked(projectsApi.merge).mock.calls[0][6]).toBe('request1')
     await screen.findByText('Merged successfully')
     expect(projectsApi.updateRequest).not.toHaveBeenCalled()
+    expect(toastWarning).not.toHaveBeenCalled()
   })
 
   it('never sets the status itself, even when the answer does not say it recorded it', async () => {
@@ -224,5 +231,28 @@ describe('RequestPanel merging', () => {
     // A status update naming "merged" is one the server refuses: only the
     // merge records it.
     expect(projectsApi.updateRequest).not.toHaveBeenCalled()
+    // The user is told the request is not yet marked merged, where the
+    // panel said nothing and the request stayed open with no word why.
+    expect(toastWarning).toHaveBeenCalledWith(
+      'The branches were merged, but the merge request could not be marked merged yet.'
+    )
+  })
+
+  it('says the branches did not merge when the answer says they conflicted', async () => {
+    vi.mocked(projectsApi.merge).mockResolvedValue({
+      data: {
+        success: false,
+        commit: '',
+        message: '',
+        conflicts: ['src/main.go'],
+        recorded: false,
+      },
+    })
+    render(panel([ready]))
+    await merge()
+    await screen.findByText('The branches could not be merged.')
+    expect(screen.getByText('src/main.go')).toBeInTheDocument()
+    expect(screen.queryByText('Merged successfully')).not.toBeInTheDocument()
+    expect(toastWarning).not.toHaveBeenCalled()
   })
 })

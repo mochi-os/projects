@@ -135,6 +135,8 @@ export interface MergeResponse {
     success: boolean
     commit: string
     message: string
+    // The files that kept the branches from merging, where success is false.
+    conflicts?: string[]
     // True when the merge named its request and recorded it merged.
     recorded?: boolean
   }

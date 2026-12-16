@@ -366,11 +366,14 @@ function RequestItem({
     onUpdate({ draft: isDraft ? '0' : '1' })
   }
 
-  // Summary line for collapsed state
+  // Summary line for collapsed state. The arrow is the catalogue's, so a
+  // right-to-left language points it the way its text reads.
+  const source = request.source || '?'
+  const target = request.target || '?'
   const summary = request.title
     ? request.title
     : request.repository
-      ? `${request.source || '?'} → ${request.target || '?'}`
+      ? t`${source} → ${target}`
       : t`Not configured`
 
   const borderColor = isMerged

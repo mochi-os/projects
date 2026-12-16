@@ -121,7 +121,7 @@ function DiffPage() {
       className={`flex h-svh flex-col overflow-hidden ${isInShell() ? 'md:ps-24' : ''}`}
     >
       <PageHeader
-        title={`${source} → ${target}`}
+        title={t`${source} → ${target}`}
         actions={
           <DiffViewToggle
             value={viewStyle}

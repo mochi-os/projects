@@ -268,9 +268,8 @@ def rows_in(before, ids, after=""):
 # the view check, which brings the full revalidation. Within a transaction (handle) the
 # subscribers are read through it, and dropping one that failed is left to the
 # caller once it commits (events_commit), since that writes and sends. There
-# the event goes out when the transaction commits, where core can send it then,
-# so a change rolled back after a refusal sends none of its events; an older
-# core sends it at once.
+# the event goes out when the transaction commits, so a change rolled back
+# after a refusal sends none of its events.
 def broadcast_event(project_id, event, data, exclude=None, handle=None):
 	if not project_id:
 		return False
@@ -279,7 +278,7 @@ def broadcast_event(project_id, event, data, exclude=None, handle=None):
 		return False
 	allowed, stale = recipients(project_id, handle)
 	ids = [s["id"] for s in allowed if s["id"] not in suspended]
-	if handle and hasattr(handle, "broadcast"):
+	if handle:
 		handle.broadcast(project_id, project_id, ids, "projects", event, data, exclude or "")
 	else:
 		mochi.broadcast.send(project_id, project_id, ids, "projects", event, data, exclude or "")
@@ -1716,28 +1715,15 @@ def text_length(text):
 
 # text_cut(text, length) -> text cut to at most length characters, never
 # inside one: a Starlark slice counts bytes, and in any script but Latin ends
-# inside a character, which every surface then shows as a replacement mark. A
-# core before mochi.text.cut takes the first length code points, which lie
-# within the first four times as many bytes.
+# inside a character, which every surface then shows as a replacement mark.
 def text_cut(text, length):
-	if hasattr(mochi.text, "cut"):
-		return mochi.text.cut(text, length)
-	return "".join(list(text[:4 * length].codepoints())[:length])
+	return mochi.text.cut(text, length)
 
-# user_language(a) -> the user's BCP 47 language tag, lower-cased, as core
-# resolves its own labels: the chosen language, else, for a user on automatic
-# detection ("auto" or none chosen), the one their interface last used, else
-# "en". A template written in another language stays in it for good.
-def user_language(a):
-	if hasattr(mochi.app, "language"):
-		return mochi.app.language()
-	if not a.user:
-		return "en"
-	for name in ["language", "last_language"]:
-		value = str(a.user.preference.get(name) or "").strip().lower()
-		if value and value != "auto":
-			return value
-	return "en"
+# user_language() -> the user's BCP 47 language tag, lower-cased, as core
+# resolves its own labels (mochi.app.language). A template written in another
+# language stays in it for good.
+def user_language():
+	return mochi.app.language()
 
 # Strip the trailing hyphen-separated subtag. Mirrors core's strip_subtag.
 def strip_subtag(lang):
@@ -2265,7 +2251,7 @@ def action_design_import(a):
 	data_str = a.input("data")
 	template_id = a.input("template") or ""
 	template_version = safe_int(a.input("version"))
-	lang = user_language(a)
+	lang = user_language()
 
 	if data_str and len(data_str) > 1000000:
 		a.error.label(400, "errors.design_data_too_large")
@@ -2593,14 +2579,14 @@ def import_attachment_stage(archive, att, sizes):
 		return attachment_stage(att["name"], att["data"], att.get("content_type") or "")
 	return None
 
-# storage_remaining() -> the bytes left to the account to store, or None from a
-# core that cannot say. Development value "storage/remaining" sets it, so a
-# flow holds an import to a quota no account here is near.
+# storage_remaining() -> the bytes left to the account to store. Development
+# value "storage/remaining" sets it, so a flow holds an import to a quota no
+# account here is near.
 def storage_remaining():
 	remaining = development("storage/remaining", -1)
 	if remaining >= 0:
 		return remaining
-	return mochi.file.remaining() if hasattr(mochi.file, "remaining") else None
+	return mochi.file.remaining()
 
 # import_attachment_size(att, sizes) -> the bytes one imported attachment's file
 # takes: the size the manifest records for its archive entry, or the archive's
@@ -2890,18 +2876,15 @@ def action_data_import(a):
 				return
 
 	# The attachments' files, against the storage left to the account they go
-	# to: a store the quota refuses part-way would end the handler. A core
-	# before mochi.file.remaining leaves that to the store.
-	remaining = storage_remaining()
-	if remaining != None:
-		needed = 0
-		for o in objects:
-			for container in [o] + (o.get("comments") or []):
-				for att in container.get("attachments") or []:
-					needed += import_attachment_size(att, sizes)
-		if needed > remaining:
-			refuse(413, "errors.import_storage_full")
-			return
+	# to: a store the quota refuses part-way would end the handler.
+	needed = 0
+	for o in objects:
+		for container in [o] + (o.get("comments") or []):
+			for att in container.get("attachments") or []:
+				needed += import_attachment_size(att, sizes)
+	if needed > storage_remaining():
+		refuse(413, "errors.import_storage_full")
+		return
 
 	# Every attachment's file goes down before any row is written: one an entry
 	# cannot fill (absent, or not the size the file records) refuses the import
@@ -2936,7 +2919,7 @@ def action_data_import(a):
 	# holds the write lock from its start, so a move or a create during the
 	# import cannot mint a key or take a number the import also writes.
 	handle = mochi.db.transaction()
-	counts = import_write(handle, project_id, design, user_language(a), objects, links, remap, fields, a.user.identity.id, a.user.identity.name, now)
+	counts = import_write(handle, project_id, design, user_language(), objects, links, remap, fields, a.user.identity.id, a.user.identity.name, now)
 	if counts == None:
 		handle.rollback()
 		refuse(400, "errors.invalid_data")
@@ -3084,7 +3067,7 @@ def import_write(handle, project_id, design, language, objects, links, remap, fi
 
 # List available templates
 def action_templates(a):
-	return {"data": {"templates": list(get_templates(user_language(a)).values())}}
+	return {"data": {"templates": list(get_templates(user_language()).values())}}
 
 # List user's projects
 def action_project_list(a):
@@ -3122,7 +3105,7 @@ def action_project_create(a):
 		a.error.label(400, "errors.template_is_required")
 		return
 
-	lang = user_language(a)
+	lang = user_language()
 	templates = get_templates(lang)
 	if template not in templates:
 		a.error.label(400, "errors.invalid_template")
@@ -3544,18 +3527,9 @@ def access_ceiling(subject, resource, level, granter):
 		rules = {"*": False}
 	else:
 		rules = {op: op in included for op in ACCESS_LEVELS}
-	# In one write where core offers it, so a failure part way cannot leave the
-	# subject with some of its rules or none.
-	if hasattr(mochi.access, "replace"):
-		mochi.access.replace(subject, resource, rules, granter)
-		return
-	for op in ACCESS_LEVELS + ["*"]:
-		mochi.access.revoke(subject, resource, op)
-	for op, grant in rules.items():
-		if grant:
-			mochi.access.allow(subject, resource, op, granter)
-		else:
-			mochi.access.deny(subject, resource, op, granter)
+	# In one write, so a failure part way cannot leave the subject with some of
+	# its rules or none.
+	mochi.access.replace(subject, resource, rules, granter)
 
 # access_veto(resource): give each group whose rules on resource allow nothing
 # the single "*" deny a group's "No access" is (access_ceiling).
@@ -6518,16 +6492,23 @@ def action_repositories_merge(a):
 		return
 	message = a.input("message") or mochi.app.label("requests.merge.message", source=source, target=target)
 
-	# The merge request the merge completes, recorded merged by this call. Its
-	# status needs project write, checked here before anything is merged where
-	# this host owns the project; a subscriber's owner checks it on recording.
+	# The merge request the merge completes, recorded merged by this call. It
+	# must be open and name the repository and branches merged, so no request
+	# reads merged after a merge of other branches; a member's server judges
+	# its replica's row, and the owner its own again on recording. Its status
+	# needs project write, checked here before anything is merged where this
+	# host owns the project; a member's owner checks it on recording.
 	request_id = a.input("request") or ""
-	if request_id and project["owner"] == 1:
-		if not check_project_access(a.user.identity.id, project_id, "write"):
+	if request_id:
+		if project["owner"] == 1 and not check_project_access(a.user.identity.id, project_id, "write"):
 			a.error.label(403, "errors.write_access_required_to_merge")
 			return
-		if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id):
+		req = mochi.db.row("select r.status, r.repository, r.source, r.target from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
+		if not req:
 			a.error.label(404, "errors.request_not_found")
+			return
+		if req["status"] != "open" or not request_names(req, repo_id, source, target):
+			a.error.label(409, "errors.request_changed")
 			return
 
 	# A merge is authorized by the repository's own ACL (repository/<id> write),
@@ -6559,14 +6540,20 @@ def action_repositories_merge(a):
 			answer["recorded"] = True
 		else:
 			# The owner records it and tells its subscribers, this host among
-			# them. One it could not reach or that refused is asked again from
-			# a scheduled task, so the request reaches merged without the user.
-			problem = merged_record(a.user.identity.name, project_id, request_id)
+			# them. One it could not reach is asked again from a scheduled
+			# task, so the request reaches merged without the user.
+			merge = {"repository": repo_id, "source": source, "target": target}
+			problem = merged_record(a.user.identity.name, project_id, request_id, merge)
 			if not problem:
 				answer["recorded"] = True
 			elif merged_retry(problem):
-				mochi.schedule.after("schedule_merged", {"project": project_id, "request": request_id, "name": a.user.identity.name, "attempt": 1}, development("merged/wait", MERGED_WAIT))
+				mochi.schedule.after("schedule_merged", dict(merge, project=project_id, request=request_id, name=a.user.identity.name, attempt=1), development("merged/wait", MERGED_WAIT))
 	return {"data": answer}
+
+# request_names(req, repository, source, target) -> whether a merge request
+# row names the repository and the branches a merge was asked for.
+def request_names(req, repository, source, target):
+	return req["repository"] == repository and req["source"] == source and req["target"] == target
 
 # The seconds a member's server waits before asking a project's owner again to
 # record a request merged, scaled by the square of the attempt, and the attempts
@@ -6574,19 +6561,17 @@ def action_repositories_merge(a):
 MERGED_WAIT = 60
 MERGED_ATTEMPTS = 8
 
-# merged_record(name, project_id, request_id) -> None once the owner of a
+# merged_record(name, project_id, request_id, merge) -> None once the owner of a
 # project this user is a member of recorded a request merged, as the merge that
-# completes it asks (request/merged), else its refusal ({"error", "code"}). An
-# owner from before that action knows only request/update with the status,
-# which a client may no longer send. name is the user's display name, which is
+# completes it asks (request/merged), else its refusal ({"error", "code"}).
+# merge is the repository, source and target merged, which the owner compares
+# with its own row of the request. name is the user's display name, which is
 # all of the user a request to the owner carries. Fault point "fail/record":
 # the owner does not answer.
-def merged_record(name, project_id, request_id):
+def merged_record(name, project_id, request_id, merge):
 	if development("fail/record", False):
 		return {"error": "errors.could_not_reach_project_owner", "code": 502}
-	recorded = owner_ask(name, project_id, "request/merged", {"project": project_id, "request": request_id})
-	if recorded.get("error") == "errors.unknown_action":
-		recorded = owner_ask(name, project_id, "request/update", {"project": project_id, "request": request_id, "status": "merged"})
+	recorded = owner_ask(name, project_id, "request/merged", dict(merge, project=project_id, request=request_id))
 	return recorded if recorded.get("error") else None
 
 # merged_retry(problem) -> whether a refusal to record a request merged is
@@ -6609,12 +6594,16 @@ def schedule_merged(e):
 		return
 	if not mochi.db.exists("select 1 from projects where id=? and owner=0", project_id):
 		return
-	if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=? and r.status!='merged'", request_id, project_id):
+	req = mochi.db.row("select r.repository, r.source, r.target from requests r join objects o on r.object=o.id where r.id=? and o.project=? and r.status!='merged'", request_id, project_id)
+	if not req:
 		return
-	problem = merged_record(text(e.data.get("name")), project_id, request_id)
+	# The merge's repository and branches, as the action that merged them
+	# scheduled this; one scheduled before they were carried takes the row's.
+	merge = {key: text(e.data.get(key)) or req[key] for key in ["repository", "source", "target"]}
+	problem = merged_record(text(e.data.get("name")), project_id, request_id, merge)
 	if not problem or not merged_retry(problem) or attempt >= MERGED_ATTEMPTS:
 		return
-	mochi.schedule.after("schedule_merged", {"project": project_id, "request": request_id, "name": text(e.data.get("name")), "attempt": attempt + 1}, development("merged/wait", MERGED_WAIT) * (attempt + 1) * (attempt + 1))
+	mochi.schedule.after("schedule_merged", dict(merge, project=project_id, request=request_id, name=text(e.data.get("name")), attempt=attempt + 1), development("merged/wait", MERGED_WAIT) * (attempt + 1) * (attempt + 1))
 
 # request_merged(project_id, request_id): record a merge request this host owns
 # as merged and tell subscribers, as request/update does.
@@ -6862,7 +6851,7 @@ def action_recommendations(a):
 		existing_ids.add(row["id"])
 
 	# Recommendations from the service, cached for an hour
-	items = recommendation_list("project", user_language(a))
+	items = recommendation_list("project", user_language())
 	if items == None:
 		return {"data": {"projects": []}}
 
@@ -7168,6 +7157,7 @@ def project_dump(project_id):
 	dump["objects"] = objects
 	dump["links"] = mochi.db.rows("select l.source, l.target, l.linktype from links l join objects o on l.source = o.id where o.project=?", project_id) or []
 	dump["members"] = members_dump(project_id)
+	dump["requests"] = mochi.db.rows("select " + SCHEMA_SPECS["requests"]["columns"] + " from " + SCHEMA_SPECS["requests"]["source"], project_id) or []
 	return dump
 
 # members_dump(project_id) -> the project's roster, {id, name} each, the owner's
@@ -7187,9 +7177,10 @@ def members_dump(project_id):
 SCHEMA_ROWS = 1000
 SCHEMA_BYTES = 8388608
 SCHEMA_START = {"list": "classes", "after": []}
-# The roster (members) goes last: a replica from before it reads the parts
-# before and ignores the list.
-SCHEMA_LISTS = ["classes", "fields", "options", "hierarchy", "views", "objects", "values", "comments", "activity", "attachments", "links", "members"]
+# The roster (members) and the merge requests (requests) go last, after the
+# objects they hang on: a replica from before either reads the parts before
+# and ignores the list.
+SCHEMA_LISTS = ["classes", "fields", "options", "hierarchy", "views", "objects", "values", "comments", "activity", "attachments", "links", "members", "requests"]
 # The most parts one pull follows, across its continuations. Core allows an
 # app 600 remote calls a minute to one target.
 SCHEMA_PARTS = 500
@@ -7216,9 +7207,9 @@ SCHEMA_BATCH = 200
 # "schema/wait" (SCHEMA_*), "resync/throttle" (RESYNC_THROTTLE),
 # "ranks/spread" and "ranks/chunk" (RANK_*), "imports/maximum"
 # (IMPORT_MAXIMUM), and the fault points described where they are read, each
-# inert unless set. default everywhere else, and on a core from before it.
+# inert unless set. default everywhere else.
 def development(name, default):
-	return mochi.development.value(name, default) if hasattr(mochi, "development") else default
+	return mochi.development.value(name, default)
 
 # development_hold(name): wait the seconds a test sets for name before going
 # on, so a flow holds a race open at that point; at once where none is set.
@@ -7265,7 +7256,7 @@ def reparent_hold():
 # (schema_holdings): the design's under held["design"], the rest at the top,
 # each keyed as schema_named keys what a pull named.
 SCHEMA_DESIGN = ["classes", "fields", "options", "hierarchy", "views", "view_fields", "view_classes"]
-SCHEMA_HELD = ["objects", "comments", "values", "attachments", "links", "members"] + SCHEMA_DESIGN
+SCHEMA_HELD = ["objects", "comments", "values", "attachments", "links", "members", "requests"] + SCHEMA_DESIGN
 # How many times in a row a continuation whose part went unanswered is tried
 # again before the pull waits for the next resync.
 SCHEMA_RETRIES = 3
@@ -7286,6 +7277,7 @@ SCHEMA_SPECS = {
 	"attachments": {"columns": "*", "source": "attachments where ((kind='object' and object in (select id from objects where project=?)) or (kind='comment' and object in (select c.id from comments c join objects o on o.id=c.object where o.project=?)))", "scope": 2, "keys": ["id"], "size": "960"},
 	"links": {"columns": "l.source as source, l.target as target, l.linktype as linktype", "source": "links l join objects o on o.id=l.source where o.project=?", "scope": 1, "keys": ["l.source", "l.target", "l.linktype"], "size": "0"},
 	"members": {"columns": "id, name", "source": "subscribers where project=?", "scope": 1, "keys": ["id"], "size": "length(cast(name as blob))"},
+	"requests": {"columns": "r.id as id, r.object as object, r.type as type, r.repository as repository, r.source as source, r.target as target, r.status as status, r.title as title, r.description as description, r.draft as draft, r.created as created, r.updated as updated, r.name as name", "source": "requests r join objects o on o.id=r.object where o.project=?", "scope": 1, "keys": ["r.id"], "size": "length(cast(r.title as blob)) + length(cast(r.description as blob)) + length(cast(r.repository as blob)) + length(cast(r.source as blob)) + length(cast(r.target as blob)) + length(cast(r.name as blob))"},
 }
 
 # schema_cursor(value) -> bool: whether value is a part cursor: the list the
@@ -7763,7 +7755,7 @@ def insert_schema(project_id, schema, peer="", started=None, held=None, parts=0,
 		budget = development("schema/time", SCHEMA_TIME)
 	pull = schema_pull(pull)
 	survivors = {"design": {"classes": [], "fields": [], "options": [], "hierarchy": [], "views": []},
-		"objects": {}, "comments": {}, "values": {}, "attachments": {}, "links": {}, "members": {}}
+		"objects": {}, "comments": {}, "values": {}, "attachments": {}, "links": {}, "members": {}, "requests": {}}
 	most = development("schema/parts", SCHEMA_PARTS)
 	for _ in range(most):
 		if parts >= most:
@@ -8054,6 +8046,8 @@ def schema_holdings(project_id):
 		held["links"][(row["source"], row["target"], row["linktype"])] = True
 	for row in mochi.db.rows("select id from subscribers where project=?", project_id) or []:
 		held["members"][row["id"]] = True
+	for row in mochi.db.rows("select r.id as id from requests r join objects o on o.id=r.object where o.project=?", project_id) or []:
+		held["requests"][row["id"]] = True
 	design = held["design"]
 	for row in mochi.db.rows("select id from classes where project=?", project_id) or []:
 		design["classes"][row["id"]] = True
@@ -8163,6 +8157,17 @@ def schema_merge(project_id, schema, survivors):
 		if not link_endpoints_bound(project_id, source, target):
 			continue
 		row_merge("links", ["source", "target", "linktype"], {"project": project_id, "source": source, "target": target, "linktype": linktype, "created": 0}, None, schema_guard("objects s join objects t on t.project=s.project", "s.project=? and s.id=? and t.id=?", project_id, source, target))
+	# Merge requests, reduced as a live request/create is (request_row); one
+	# on an object the replica does not hold is named, so a copy is not
+	# pruned, and lands with the next pull that brings its object.
+	now = mochi.time.now()
+	for req in sequence(schema.get("requests")):
+		if type(req) != "dict" or not identifier(req.get("id")):
+			continue
+		survivors["requests"][req["id"]] = True
+		row = request_row(project_id, req, now)
+		if row:
+			row_merge("requests", ["id"], row, None, schema_guard("objects", "id=? and project=?", row["object"], project_id))
 	return late
 
 # owner_record(project_id, owner): a replica records which member of the roster
@@ -8319,6 +8324,10 @@ def schema_prune(project_id, survivors, held, pull):
 
 	if not permitted():
 		return
+	# Requests the owner deleted, before the objects they hang on.
+	for row in (mochi.db.rows("select r.id as id from requests r join objects o on o.id=r.object where o.project=?", project_id) or []):
+		if row["id"] in held["requests"] and row["id"] not in survivors["requests"]:
+			row_remove("requests", "id=? and " + permit[0], [row["id"]] + permit[1])
 	for row in (mochi.db.rows("select id from objects where project=?", project_id) or []):
 		if row["id"] in held["objects"] and row["id"] not in survivors["objects"] and permitted():
 			delete_object_local(project_id, row["id"], True)
@@ -10080,30 +10089,35 @@ def action_diff_preference_set(a):
 # Request P2P Events
 # ============================================================================
 
+# request_row(project_id, req, now) -> a merge request the owner sent (a
+# request/create event's, or a schema pull's), as the requests row a replica
+# writes, or None. It is reduced field by field before any of it is bound: a
+# value of another type, or a null in a not null column, would abort the
+# handler and hold every later change of the project behind it. Its object must
+# be in this project, and its id must not already belong to another project's
+# request (a colliding id would reassign it).
+def request_row(project_id, req, now):
+	if type(req) != "dict":
+		return None
+	request_id = req.get("id")
+	robj = req.get("object")
+	if not identifier(request_id) or not identifier(robj):
+		return None
+	if not mochi.db.exists("select 1 from objects where id=? and project=?", robj, project_id):
+		return None
+	if foreign_request(request_id, project_id):
+		return None
+	status = req.get("status")
+	return {"id": request_id, "object": robj, "type": text(req.get("type")) or "merge", "repository": text(req.get("repository")), "source": text(req.get("source")), "target": text(req.get("target")), "status": status if type(status) == "string" and status in REQUEST_STATUSES else "open", "title": text(req.get("title")), "description": text(req.get("description")), "draft": 1 if number(req.get("draft")) else 0, "created": number(req.get("created")) or now, "updated": number(req.get("updated")) or now, "name": request_name(req.get("name"))}
+
 # Request created remotely
 def event_request_create(e):
 	project_id = verify_subscription(e)
 	if not project_id:
 		return
-	req = e.content("request")
-	# The owner's request is reduced field by field before any of it is bound:
-	# a value of another type, or a null in a not null column, would abort the
-	# handler and hold every later change of the project behind it.
-	if type(req) != "dict":
+	row = request_row(project_id, e.content("request"), mochi.time.now())
+	if not row:
 		return
-	request_id = req.get("id")
-	robj = req.get("object")
-	if not identifier(request_id) or not identifier(robj):
-		return
-	# The request's object must be in this project, and its id must not already
-	# belong to another project's request (a colliding id would reassign it).
-	if not mochi.db.exists("select 1 from objects where id=? and project=?", robj, project_id):
-		return
-	if foreign_request(request_id, project_id):
-		return
-	now = mochi.time.now()
-	status = req.get("status")
-	row = {"id": request_id, "object": robj, "type": text(req.get("type")) or "merge", "repository": text(req.get("repository")), "source": text(req.get("source")), "target": text(req.get("target")), "status": status if type(status) == "string" and status in REQUEST_STATUSES else "open", "title": text(req.get("title")), "description": text(req.get("description")), "draft": 1 if number(req.get("draft")) else 0, "created": number(req.get("created")) or now, "updated": number(req.get("updated")) or now, "name": request_name(req.get("name"))}
 	row_merge("requests", ["id"], row)
 	fp = mochi.entity.fingerprint(project_id)
 	if fp:
@@ -10193,6 +10207,10 @@ REQUEST_STATUSES = ("open", "merged")
 # its own, so no request reads merged with no merge done.
 REQUEST_SETTABLE = ("open",)
 
+# The keys of a forwarded action's params that name a row, each text or absent
+# (event_request).
+REQUEST_IDENTIFIERS = ("project", "object", "parent", "target", "comment", "attachment", "request", "class", "field", "option", "view")
+
 # A request's columns, as the client, the events and the answers carry it.
 REQUEST_COLUMNS = "id, object, type, repository, source, target, status, title, description, draft, created, updated, name"
 
@@ -10204,11 +10222,19 @@ def event_request(e):
 		return
 	action = e.content("action")
 	params = e.content("params") or {}
-	# params is read with .get throughout; a list or a string here aborts the
-	# handler before the access check, so any peer at all could crash it.
-	if type(params) != "dict":
+	# params is read with .get throughout and action is a dict key; a list or
+	# a string here aborts the handler before the access check, so any peer
+	# at all could crash it.
+	if type(params) != "dict" or type(action) != "string":
 		e.stream.write({"error": "errors.invalid_data", "code": 400})
 		return
+	# Every key naming a row is text or absent, judged once here for every
+	# helper: core refuses a list bound beside other parameters, so a peer's
+	# array would end the handler with an error rather than a refusal.
+	for key in REQUEST_IDENTIFIERS:
+		if params.get(key) != None and type(params.get(key)) != "string":
+			e.stream.write({"error": "errors.invalid_value", "code": 400})
+			return
 	# Authorship and ownership are governed by the authenticated P2P sender, not
 	# a content-supplied id: a content "_user" is spoofable and would let a peer
 	# post as, or edit/delete the comments of, another user.
@@ -10554,13 +10580,9 @@ def do_object_update(project_id, project, params, user_id):
 		return {"error": "errors.object_not_found", "code": 404}
 	# Same as the HTTP twin: a bad class refuses the whole update.
 	new_class = params.get("class")
-	if new_class and type(new_class) != "string":
-		return {"error": "errors.invalid_value", "code": 400}
 	if new_class and new_class != row["class"] and not mochi.db.exists("select 1 from classes where project=? and id=?", project_id, new_class):
 		return {"error": "errors.class_not_found", "code": 404}
 	parent = params.get("parent")
-	if parent != None and type(parent) != "string":
-		return {"error": "errors.invalid_value", "code": 400}
 	answer = object_update(project_id, row, parent, new_class, user_id)
 	if answer.get("error"):
 		return answer
@@ -10610,8 +10632,6 @@ def do_object_move(project_id, project, params, user_id):
 		return {"error": "errors.invalid_value", "code": 400}
 	# The HTTP twin's parent and place among its children in one move.
 	parent = params.get("parent")
-	if parent != None and type(parent) != "string":
-		return {"error": "errors.invalid_value", "code": 400}
 	if parent != None and params.get("promote", "") == "true":
 		return {"error": "errors.invalid_value", "code": 400}
 	# The subscriber that asked for the move writes what the answer names, and
@@ -10918,7 +10938,7 @@ def do_attachment_delete(project_id, project, params, user_id):
 	object_id = params.get("object")
 	if not attachment_id:
 		return {"error": "errors.attachment_id_required", "code": 400}
-	if type(object_id) != "string" or not object_id:
+	if not object_id:
 		return {"error": "errors.object_id_required", "code": 400}
 	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
 		return {"error": "errors.object_not_found", "code": 404}
@@ -10949,7 +10969,7 @@ def do_attachment_delete(project_id, project, params, user_id):
 # an upload's do.
 def do_attachment_copy(project_id, project, params, user_id):
 	object_id = params.get("object")
-	if type(object_id) != "string" or not object_id:
+	if not object_id:
 		return {"error": "errors.object_id_required", "code": 400}
 	if not mochi.db.exists("select 1 from objects where id=? and project=?", object_id, project_id):
 		return {"error": "errors.object_not_found", "code": 404}
@@ -11025,7 +11045,7 @@ def do_request_create(project_id, project, params, user_id):
 
 def do_request_update(project_id, project, params, user_id):
 	request_id = params.get("request")
-	if not text(request_id):
+	if not request_id:
 		return {"error": "errors.request_id_required", "code": 400}
 	req = mochi.db.row("select r.* from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
 	if not req:
@@ -11086,14 +11106,20 @@ def do_request_delete(project_id, project, params, user_id):
 
 # do_request_merged records a request of this project merged, for a member
 # whose server merged its branches (action_repositories_merge): the owner
-# holds the request, and tells its members.
+# holds the request, and tells its members. The repository, source and target
+# merged must be the request's own, so a merge of other branches marks no
+# request merged; one already merged, its answer lost, is answered as recorded.
 def do_request_merged(project_id, project, params, user_id):
 	request_id = params.get("request")
-	if not text(request_id):
+	if not request_id:
 		return {"error": "errors.request_id_required", "code": 400}
-	if not mochi.db.exists("select 1 from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id):
+	req = mochi.db.row("select r.status, r.repository, r.source, r.target from requests r join objects o on r.object=o.id where r.id=? and o.project=?", request_id, project_id)
+	if not req:
 		return {"error": "errors.request_not_found", "code": 404}
-	request_merged(project_id, request_id)
+	if not request_names(req, params.get("repository"), params.get("source"), params.get("target")):
+		return {"error": "errors.request_changed", "code": 409}
+	if req["status"] != "merged":
+		request_merged(project_id, request_id)
 	return {"success": True}
 
 # request_name(value) -> the repository name a request is given: text of at
@@ -11157,7 +11183,7 @@ def class_requests(value):
 # title of "" unsets it, and any other title is a field of the class.
 def do_class_update(project_id, project, params):
 	class_id = params.get("class")
-	if type(class_id) != "string" or not class_id:
+	if not class_id:
 		return {"error": "errors.type_id_required", "code": 400}
 	class_row = mochi.db.row("select * from classes where project=? and id=?", project_id, class_id)
 	if not class_row:
@@ -11405,7 +11431,7 @@ def field_identifier(field_id, value):
 def do_field_update(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
-	if type(class_id) != "string" or not class_id or type(field_id) != "string" or not field_id:
+	if not class_id or not field_id:
 		return {"error": "errors.type_and_field_id_required", "code": 400}
 	updates, refusal = field_updates(params)
 	if refusal:
@@ -11436,7 +11462,7 @@ def do_field_update(project_id, project, params):
 def do_field_delete(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
-	if type(class_id) != "string" or not class_id or type(field_id) != "string" or not field_id:
+	if not class_id or not field_id:
 		return {"error": "errors.type_and_field_id_required", "code": 400}
 	handle = mochi.db.transaction()
 	field_remove(project_id, class_id, field_id, handle)
@@ -11501,9 +11527,9 @@ def do_option_update(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
 	option_id = params.get("option")
-	if not text(class_id) or not text(field_id) or not text(option_id):
+	if not class_id or not field_id or not option_id:
 		return {"error": "errors.option_id_required", "code": 400}
-	option_row = mochi.db.row("select * from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, option_id)
+	option_row =mochi.db.row("select * from options where project=? and class=? and field=? and id=?", project_id, class_id, field_id, option_id)
 	if not option_row:
 		return {"error": "errors.option_not_found", "code": 404}
 	updates, refusal = option_updates(params)
@@ -11546,7 +11572,7 @@ def do_option_delete(project_id, project, params):
 	class_id = params.get("class")
 	field_id = params.get("field")
 	option_id = params.get("option")
-	if not text(class_id) or not text(field_id) or not text(option_id):
+	if not class_id or not field_id or not option_id:
 		return {"error": "errors.option_id_required", "code": 400}
 	if mochi.db.exists("select 1 from \"values\" v join objects o on o.id=v.object where o.project=? and o.class=? and v.field=? and v.value=?", project_id, class_id, field_id, option_id):
 		return {"error": "errors.option_in_use", "code": 409}
@@ -11700,7 +11726,7 @@ def view_lists(project_id, view_id, fields, classes, handle):
 # An empty name, type or direction leaves the one the view has.
 def do_view_update(project_id, project, params):
 	view_id = params.get("view")
-	if type(view_id) != "string" or not view_id:
+	if not view_id:
 		return {"error": "errors.view_id_required", "code": 400}
 	if not mochi.db.exists("select 1 from views where project=? and id=?", project_id, view_id):
 		return {"error": "errors.view_not_found", "code": 404}
@@ -11731,7 +11757,7 @@ def do_view_update(project_id, project, params):
 
 def do_view_delete(project_id, project, params):
 	view_id = params.get("view")
-	if type(view_id) != "string" or not view_id:
+	if not view_id:
 		return {"error": "errors.view_id_required", "code": 400}
 	count = mochi.db.row("select count(*) as cnt from views where project=?", project_id)
 	if count and count["cnt"] <= 1:

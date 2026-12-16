@@ -10,6 +10,7 @@ import {
   within,
 } from '@/test/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { i18n, type MessageDescriptor } from '@lingui/core'
 import projectsApi from '@/api/projects'
 import { RequestPanel } from './request-panel'
 import type { RequestData } from '@/types'
@@ -174,6 +175,45 @@ describe('RequestPanel repository name', () => {
     )
     fireEvent.click(await screen.findByText('A merge request'))
     expect(await screen.findByText('Their repository')).toBeInTheDocument()
+  })
+})
+
+// The branches and the arrow between them are one message, so a right-to-left
+// catalogue can write the arrow pointing the way its text reads.
+describe('RequestPanel summary', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(projectsApi.getRepositoryBranches).mockResolvedValue({
+      data: { branches: [] },
+    } as never)
+  })
+
+  it('asks for the untitled summary as one message', async () => {
+    const original = i18n._.bind(i18n)
+    const asked: string[] = []
+    // t`` hands Lingui a descriptor, {id, message, values}.
+    const spy = vi.spyOn(i18n, '_').mockImplementation((...args: unknown[]) => {
+      const [descriptor] = args as [MessageDescriptor | string]
+      const message =
+        typeof descriptor === 'object' ? descriptor.message : undefined
+      if (typeof descriptor === 'object' && message?.includes('→')) {
+        asked.push(message)
+        return original({ ...descriptor, message: message.replace('→', '←') })
+      }
+      return original(...(args as [string]))
+    })
+    try {
+      render(
+        panel(
+          [request({ title: '', source: 'feature', target: 'trunk' })],
+          true
+        )
+      )
+      expect(await screen.findByText('feature ← trunk')).toBeInTheDocument()
+      expect(asked).toContain('{source} → {target}')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

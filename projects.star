@@ -576,9 +576,12 @@ def maybe_resubscribe(a, project_id):
 # --- Fractional-index rank keys (#53) ---------------------------------------
 # Evan Wallace's fractional indexing: a key is a length-prefixed integer header
 # plus a fraction, over an ASCII-sorted base-62 alphabet so SQLite BINARY order
-# matches. Append and prepend step the header. Only the owner mints keys, under
-# the database's write lock (rank_transaction). A move names the object it was
-# dropped beside and takes a key in the gap next to that object's across the
+# matches. Append and prepend step the header. Only the owner mints keys, in a
+# mochi.db.transaction, which core begins holding the database's write lock: two
+# moves, or a move and a create, that read one gap at once would each mint the
+# key in it. Every read and write of the mint goes through that transaction,
+# since a statement outside it would wait on the lock it holds. A move names
+# the object it was dropped beside and takes a key in the gap next to that object's across the
 # whole project, so no other object holds it; every object that shares the
 # neighbour's key is first given one of its own. The keys a move writes go to
 # subscribers in one object/ranks event, applied as sent.
@@ -801,17 +804,6 @@ def rank_rebuild():
 	mochi.db.execute("alter table objects drop column legacy")
 	mochi.db.execute("create index if not exists objects_rank on objects(project, rank)")
 
-# rank_transaction(object_id) -> an open transaction holding the database's
-# write lock, which a key is minted under: two moves, or a move and a create,
-# that read one gap at once would each mint the key in it. Its first statement
-# writes, so a second waits its turn there; one that read first could not write
-# once another had, and would fail. Every read and write of the mint goes
-# through it, since a statement outside it would wait on the lock it holds.
-def rank_transaction(object_id):
-	handle = mochi.db.transaction()
-	handle.execute("update objects set rank=rank where id=?", object_id)
-	return handle
-
 # version_take(versions, object_id, handle) -> the version object_id takes in the
 # change whose transaction handle is. An owner counts in an object's version
 # every change it makes to the object - its values, parent, class and key, a key
@@ -983,7 +975,7 @@ def rank_crowded(key):
 # the spread is still too long; a side stops at the project's end. Each key
 # rewritten is added to ranks, or replaces the one there for its object, with
 # the object's version raised for it (version_take). Runs in the move's
-# transaction (rank_transaction).
+# transaction.
 def rank_respread(project_id, ranks, versions, handle):
 	longest = development("ranks/spread", RANK_SPREAD)
 	limit = longest // 2
@@ -4574,7 +4566,7 @@ def object_update(project_id, row, parent, new_class, user_id):
 	versions = {}
 	if parent:
 		reparent_hold()
-	handle = rank_transaction(object_id)
+	handle = mochi.db.transaction()
 	row = handle.row("select id, class, parent from objects where id=? and project=?", object_id, project_id)
 	if not row:
 		handle.rollback()
@@ -4818,7 +4810,7 @@ def object_move(project_id, row, move, user_id, notify=False):
 	events = []
 	if parent:
 		reparent_hold()
-	handle = rank_transaction(object_id)
+	handle = mochi.db.transaction()
 	versions = {}
 	row = handle.row("select id, class, parent from objects where id=? and project=?", object_id, project_id)
 	if not row:
@@ -10527,7 +10519,7 @@ def do_object_create(project_id, project, params, user_id):
 	# may not have. Fault point "hold/create": the seconds a create waits
 	# before it takes the lock, so a flow changes the parent meanwhile.
 	development_hold("hold/create")
-	handle = rank_transaction(object_id)
+	handle = mochi.db.transaction()
 	problem = hierarchy_check(project_id, obj_class, parent, handle)
 	if problem:
 		handle.rollback()

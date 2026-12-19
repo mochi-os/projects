@@ -852,6 +852,7 @@ export function DesignEditor({ projectId, project }: DesignEditorProps) {
 
       <EditFieldDialog
         open={editFieldOpen}
+        remember={<Trans>Remember last value</Trans>}
         onOpenChange={setEditFieldOpen}
         field={resolvedEditingField}
         isSystemField={resolvedEditingField?.id === selectedClass?.title}

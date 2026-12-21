@@ -137,6 +137,14 @@ msgstr "{day}, {from} देखि {to} सम्म"
 msgid "{from} to {to}"
 msgstr "{from} देखि {to} सम्म"
 
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{before}</0> → <1>{value}</1>"
+msgstr "{label}: <0>{before}</0> → <1>{value}</1>"
+
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{value}</0>"
+msgstr "{label}: <0>{value}</0>"
+
 #: ../../../lib/web/src/components/game/game-draw-offer-banner.tsx
 msgid "{opponentName} offered a draw"
 msgstr "{opponentName} ले बराबरीको प्रस्ताव गर्‍यो"
@@ -145,6 +153,11 @@ msgstr "{opponentName} ले बराबरीको प्रस्ताव 
 #: ../../../lib/web/src/components/ui/upload-progress.tsx
 msgid "{sentLabel} of {totalLabel}"
 msgstr "{totalLabel}मध्ये {sentLabel}"
+
+#: src/features/requests/components/request-panel.tsx
+#: src/routes/$projectId.diff.tsx
+msgid "{source} → {target}"
+msgstr "{source} → {target}"
 
 #: ../../../lib/web/src/hooks/use-notification-category-picker.ts
 msgid "{topicLabel} moved to the {categoryLabel} category"
@@ -722,6 +735,7 @@ msgstr "खोजी बन्द गर्नुहोस्"
 #: ../../../lib/web/src/components/comment-tree-layout.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
+#: src/features/board/components/board-container.tsx
 msgid "Collapse"
 msgstr "संक्षिप्त गर्नुहोस्"
 
@@ -2625,6 +2639,10 @@ msgstr "सान्दर्भिकता {relevance}, रुचि {weight}"
 msgid "Reload"
 msgstr ""
 
+#: src/features/editor/components/design-editor.tsx
+msgid "Remember last value"
+msgstr "अन्तिम मान सम्झनुहोस्"
+
 #: ../../../lib/web/src/components/calendar/month-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 msgid "Reminder"
@@ -2751,7 +2769,7 @@ msgstr "खेल छोड्ने?"
 
 #: ../../../lib/web/src/components/ui/sidebar.tsx
 msgid "Resize sidebar"
-msgstr ""
+msgstr "साइडबारको आकार बदल्नुहोस्"
 
 #: src/features/requests/components/conflict-list.tsx
 msgid "Resolve these conflicts manually before merging."
@@ -3157,6 +3175,14 @@ msgstr "पठाउन सकिएन। फाइलहरू धेरै �
 msgid "That was too large to upload. Remove or shrink files and try again."
 msgstr "अपलोड गर्न धेरै ठूलो थियो। फाइलहरू हटाउनुहोस् वा साना बनाउनुहोस् र फेरि प्रयास गर्नुहोस्।"
 
+#: src/features/requests/components/merge-button.tsx
+msgid "The branches could not be merged."
+msgstr "ब्रान्चहरू मर्ज गर्न सकिएन।"
+
+#: src/features/requests/components/request-panel.tsx
+msgid "The branches were merged, but the merge request could not be marked merged yet."
+msgstr "ब्रान्चहरू मर्ज भए, तर मर्ज अनुरोधलाई अझै मर्ज गरिएको भनी चिन्ह लगाउन सकिएन।"
+
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "The camera is already in use"
 msgstr "क्यामेरा पहिले नै प्रयोगमा छ"
@@ -3269,6 +3295,7 @@ msgid "Too many requests"
 msgstr "अत्यधिक अनुरोधहरू"
 
 #: ../../../lib/web/src/components/ui/sort-selector.tsx
+msgctxt "sort order"
 msgid "Top"
 msgstr "शीर्ष"
 

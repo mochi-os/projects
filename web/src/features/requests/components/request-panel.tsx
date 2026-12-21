@@ -332,8 +332,15 @@ function RequestItem({
 
   // The merge names its request, so the server records it merged in the same
   // call, and the request is read again. A client never sets the status
-  // itself: the server refuses "merged" from anything but a merge.
-  const handleMergeComplete = () => {
+  // itself: the server refuses "merged" from anything but a merge. Where the
+  // project's owner did not record it, the member's server asks it again, and
+  // the request stays open until it does.
+  const handleMergeComplete = (recorded: boolean) => {
+    if (!recorded) {
+      toast.warning(
+        t`The branches were merged, but the merge request could not be marked merged yet.`
+      )
+    }
     onMerged()
   }
 
@@ -359,11 +366,14 @@ function RequestItem({
     onUpdate({ draft: isDraft ? '0' : '1' })
   }
 
-  // Summary line for collapsed state
+  // Summary line for collapsed state. The arrow is the catalogue's, so a
+  // right-to-left language points it the way its text reads.
+  const source = request.source || '?'
+  const target = request.target || '?'
   const summary = request.title
     ? request.title
     : request.repository
-      ? `${request.source || '?'} → ${request.target || '?'}`
+      ? t`${source} → ${target}`
       : t`Not configured`
 
   const borderColor = isMerged

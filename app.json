@@ -5,7 +5,7 @@
 // Mochi Application Interface Exception - see license.txt and license-exception.md.
 
 {
-	"version": "2.147",
+	"version": "2.150",
 	"label": "app.name",
 	"classes": ["project"],
 	"paths": ["projects"],
@@ -16,7 +16,7 @@
 	"require": {"version": {"minimum": "2.0.26"}},
 
 	"database": {
-		"schema": 16,
+		"schema": 18,
 		"file": "projects.db",
 		"create": {"function": "database_create"},
 		"upgrade": {"function": "database_upgrade"},
@@ -159,6 +159,7 @@
 		"design/replace": {"function": "event_design_replace"},
 		"member/add": {"function": "event_member_add"},
 		"member/remove": {"function": "event_member_remove"},
+		"member/roster": {"function": "event_member_roster"},
 		"mention/notify": {"function": "event_mention_notify"},
 
 		"project/update": {"function": "event_project_update"},

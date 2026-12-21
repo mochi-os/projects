@@ -29,6 +29,7 @@ export function BoardContainer({ project, ...props }: BoardContainerProps) {
       collapseLabels={{
         collapse: (columnName) => t`Collapse ${columnName}`,
         expand: (columnName) => t`Expand ${columnName}`,
+        menu: t`Collapse`,
       }}
     />
   )

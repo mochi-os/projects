@@ -10,9 +10,16 @@ import {
   within,
 } from '@/test/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { i18n, type MessageDescriptor } from '@lingui/core'
 import projectsApi from '@/api/projects'
 import { RequestPanel } from './request-panel'
 import type { RequestData } from '@/types'
+
+const toastWarning = vi.hoisted(() => vi.fn())
+vi.mock('@mochi/web', async (importOriginal) => {
+  const web = await importOriginal<typeof import('@mochi/web')>()
+  return { ...web, toast: { ...web.toast, warning: toastWarning } }
+})
 
 vi.mock('@/api/projects', () => ({
   default: {
@@ -171,6 +178,45 @@ describe('RequestPanel repository name', () => {
   })
 })
 
+// The branches and the arrow between them are one message, so a right-to-left
+// catalogue can write the arrow pointing the way its text reads.
+describe('RequestPanel summary', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(projectsApi.getRepositoryBranches).mockResolvedValue({
+      data: { branches: [] },
+    } as never)
+  })
+
+  it('asks for the untitled summary as one message', async () => {
+    const original = i18n._.bind(i18n)
+    const asked: string[] = []
+    // t`` hands Lingui a descriptor, {id, message, values}.
+    const spy = vi.spyOn(i18n, '_').mockImplementation((...args: unknown[]) => {
+      const [descriptor] = args as [MessageDescriptor | string]
+      const message =
+        typeof descriptor === 'object' ? descriptor.message : undefined
+      if (typeof descriptor === 'object' && message?.includes('→')) {
+        asked.push(message)
+        return original({ ...descriptor, message: message.replace('→', '←') })
+      }
+      return original(...(args as [string]))
+    })
+    try {
+      render(
+        panel(
+          [request({ title: '', source: 'feature', target: 'trunk' })],
+          true
+        )
+      )
+      expect(await screen.findByText('feature ← trunk')).toBeInTheDocument()
+      expect(asked).toContain('{source} → {target}')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
 // The merge names its request, and the server records it merged in the same
 // call; the client never records it itself.
 describe('RequestPanel merging', () => {
@@ -212,6 +258,7 @@ describe('RequestPanel merging', () => {
     expect(vi.mocked(projectsApi.merge).mock.calls[0][6]).toBe('request1')
     await screen.findByText('Merged successfully')
     expect(projectsApi.updateRequest).not.toHaveBeenCalled()
+    expect(toastWarning).not.toHaveBeenCalled()
   })
 
   it('never sets the status itself, even when the answer does not say it recorded it', async () => {
@@ -224,5 +271,28 @@ describe('RequestPanel merging', () => {
     // A status update naming "merged" is one the server refuses: only the
     // merge records it.
     expect(projectsApi.updateRequest).not.toHaveBeenCalled()
+    // The user is told the request is not yet marked merged, where the
+    // panel said nothing and the request stayed open with no word why.
+    expect(toastWarning).toHaveBeenCalledWith(
+      'The branches were merged, but the merge request could not be marked merged yet.'
+    )
+  })
+
+  it('says the branches did not merge when the answer says they conflicted', async () => {
+    vi.mocked(projectsApi.merge).mockResolvedValue({
+      data: {
+        success: false,
+        commit: '',
+        message: '',
+        conflicts: ['src/main.go'],
+        recorded: false,
+      },
+    })
+    render(panel([ready]))
+    await merge()
+    await screen.findByText('The branches could not be merged.')
+    expect(screen.getByText('src/main.go')).toBeInTheDocument()
+    expect(screen.queryByText('Merged successfully')).not.toBeInTheDocument()
+    expect(toastWarning).not.toHaveBeenCalled()
   })
 })

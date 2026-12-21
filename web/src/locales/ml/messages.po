@@ -137,6 +137,14 @@ msgstr "{day}, {from} മുതൽ {to} വരെ"
 msgid "{from} to {to}"
 msgstr "{from} മുതൽ {to} വരെ"
 
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{before}</0> → <1>{value}</1>"
+msgstr "{label}: <0>{before}</0> → <1>{value}</1>"
+
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{value}</0>"
+msgstr "{label}: <0>{value}</0>"
+
 #: ../../../lib/web/src/components/game/game-draw-offer-banner.tsx
 msgid "{opponentName} offered a draw"
 msgstr "{opponentName} സമനില വാഗ്ദാനം ചെയ്തു"
@@ -145,6 +153,11 @@ msgstr "{opponentName} സമനില വാഗ്ദാനം ചെയ്ത�
 #: ../../../lib/web/src/components/ui/upload-progress.tsx
 msgid "{sentLabel} of {totalLabel}"
 msgstr "{totalLabel}-ൽ {sentLabel}"
+
+#: src/features/requests/components/request-panel.tsx
+#: src/routes/$projectId.diff.tsx
+msgid "{source} → {target}"
+msgstr "{source} → {target}"
 
 #: ../../../lib/web/src/hooks/use-notification-category-picker.ts
 msgid "{topicLabel} moved to the {categoryLabel} category"
@@ -722,6 +735,7 @@ msgstr "തിരയൽ അടയ്ക്കുക"
 #: ../../../lib/web/src/components/comment-tree-layout.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
+#: src/features/board/components/board-container.tsx
 msgid "Collapse"
 msgstr "ചുരുക്കുക"
 
@@ -2625,6 +2639,10 @@ msgstr "പ്രസക്തി {relevance}, താൽപ്പര്യം {we
 msgid "Reload"
 msgstr ""
 
+#: src/features/editor/components/design-editor.tsx
+msgid "Remember last value"
+msgstr "അവസാന മൂല്യം ഓർമ്മിക്കുക"
+
 #: ../../../lib/web/src/components/calendar/month-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 msgid "Reminder"
@@ -2751,7 +2769,7 @@ msgstr "ഗെയിമിൽ നിന്ന് പിന്മാറണോ?"
 
 #: ../../../lib/web/src/components/ui/sidebar.tsx
 msgid "Resize sidebar"
-msgstr ""
+msgstr "സൈഡ്ബാറിന്റെ വലുപ്പം മാറ്റുക"
 
 #: src/features/requests/components/conflict-list.tsx
 msgid "Resolve these conflicts manually before merging."
@@ -3157,6 +3175,14 @@ msgstr "അയയ്ക്കാനായില്ല. ഫയലുകൾ വള
 msgid "That was too large to upload. Remove or shrink files and try again."
 msgstr "അപ്‌ലോഡ് ചെയ്യാൻ വളരെ വലുതായിരുന്നു. ഫയലുകൾ നീക്കം ചെയ്യുകയോ ചെറുതാക്കുകയോ ചെയ്ത് വീണ്ടും ശ്രമിക്കുക."
 
+#: src/features/requests/components/merge-button.tsx
+msgid "The branches could not be merged."
+msgstr "ബ്രാഞ്ചുകൾ മെർജ് ചെയ്യാൻ കഴിഞ്ഞില്ല."
+
+#: src/features/requests/components/request-panel.tsx
+msgid "The branches were merged, but the merge request could not be marked merged yet."
+msgstr "ബ്രാഞ്ചുകൾ മെർജ് ചെയ്തു, പക്ഷേ മെർജ് റിക്വസ്റ്റ് ഇതുവരെ മെർജ് ചെയ്തതായി അടയാളപ്പെടുത്താൻ കഴിഞ്ഞില്ല."
+
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "The camera is already in use"
 msgstr "ക്യാമറ ഇതിനകം ഉപയോഗത്തിലാണ്"
@@ -3269,6 +3295,7 @@ msgid "Too many requests"
 msgstr "വളരെയധികം അഭ്യർത്ഥനകൾ"
 
 #: ../../../lib/web/src/components/ui/sort-selector.tsx
+msgctxt "sort order"
 msgid "Top"
 msgstr "മികച്ചവ"
 

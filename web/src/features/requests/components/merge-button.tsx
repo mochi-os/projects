@@ -9,6 +9,7 @@ import { Trans, useLingui } from '@lingui/react/macro'
 import { Button, ConfirmDialog, cn, getErrorMessage } from '@mochi/web'
 import { GitMerge, CheckCircle2 } from 'lucide-react'
 import projectsApi from '@/api/projects'
+import { ConflictList } from './conflict-list'
 import { requestStatusTextStyles } from './request-status-styles'
 
 type MergeMethod = 'merge' | 'squash' | 'rebase'
@@ -60,7 +61,11 @@ export function MergeButton({
     },
     onSuccess: (data) => {
       setShowConfirm(false)
-      onMergeComplete?.(data?.recorded === true)
+      // An answer whose success is false merged nothing: the branches
+      // conflicted since they were checked.
+      if (data?.success === true) {
+        onMergeComplete?.(data.recorded === true)
+      }
     },
   })
 
@@ -68,7 +73,10 @@ export function MergeButton({
     mergeMutation.mutate()
   }
 
-  if (mergeMutation.isSuccess) {
+  const merged = mergeMutation.isSuccess && mergeMutation.data?.success === true
+  const refused = mergeMutation.isSuccess && !merged
+
+  if (merged) {
     return (
       <div
         className={cn(
@@ -104,6 +112,15 @@ export function MergeButton({
         <p className='text-destructive mt-2 text-xs'>
           {getErrorMessage(mergeMutation.error, t`Failed to merge`)}
         </p>
+      )}
+
+      {refused && (
+        <div className='mt-2 space-y-2'>
+          <p className='text-destructive text-xs'>
+            <Trans>The branches could not be merged.</Trans>
+          </p>
+          <ConflictList conflicts={mergeMutation.data?.conflicts ?? []} />
+        </div>
       )}
 
       <ConfirmDialog

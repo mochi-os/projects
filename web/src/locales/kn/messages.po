@@ -137,6 +137,14 @@ msgstr "{day}, {from} ರಿಂದ {to} ವರೆಗೆ"
 msgid "{from} to {to}"
 msgstr "{from} ರಿಂದ {to} ವರೆಗೆ"
 
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{before}</0> → <1>{value}</1>"
+msgstr "{label}: <0>{before}</0> → <1>{value}</1>"
+
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{value}</0>"
+msgstr "{label}: <0>{value}</0>"
+
 #: ../../../lib/web/src/components/game/game-draw-offer-banner.tsx
 msgid "{opponentName} offered a draw"
 msgstr "{opponentName} ಡ್ರಾ ನೀಡಿದರು"
@@ -145,6 +153,11 @@ msgstr "{opponentName} ಡ್ರಾ ನೀಡಿದರು"
 #: ../../../lib/web/src/components/ui/upload-progress.tsx
 msgid "{sentLabel} of {totalLabel}"
 msgstr "{totalLabel}ರಲ್ಲಿ {sentLabel}"
+
+#: src/features/requests/components/request-panel.tsx
+#: src/routes/$projectId.diff.tsx
+msgid "{source} → {target}"
+msgstr "{source} → {target}"
 
 #: ../../../lib/web/src/hooks/use-notification-category-picker.ts
 msgid "{topicLabel} moved to the {categoryLabel} category"
@@ -722,6 +735,7 @@ msgstr "ಹುಡುಕಾಟ ಮುಚ್ಚಿ"
 #: ../../../lib/web/src/components/comment-tree-layout.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
+#: src/features/board/components/board-container.tsx
 msgid "Collapse"
 msgstr "ಸಂಕುಚಿಸಿ"
 
@@ -2625,6 +2639,10 @@ msgstr "ಪ್ರಸ್ತುತತೆ {relevance}, ಆಸಕ್ತಿ {weight}"
 msgid "Reload"
 msgstr ""
 
+#: src/features/editor/components/design-editor.tsx
+msgid "Remember last value"
+msgstr "ಕೊನೆಯ ಮೌಲ್ಯವನ್ನು ನೆನಪಿಡಿ"
+
 #: ../../../lib/web/src/components/calendar/month-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 msgid "Reminder"
@@ -2751,7 +2769,7 @@ msgstr "ಆಟಕ್ಕೆ ರಾಜೀನಾಮೆ ನೀಡಬೇಕೆ?"
 
 #: ../../../lib/web/src/components/ui/sidebar.tsx
 msgid "Resize sidebar"
-msgstr ""
+msgstr "ಸೈಡ್‌ಬಾರ್ ಗಾತ್ರ ಬದಲಾಯಿಸಿ"
 
 #: src/features/requests/components/conflict-list.tsx
 msgid "Resolve these conflicts manually before merging."
@@ -3157,6 +3175,14 @@ msgstr "ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ. ಫೈಲ್‌ಗಳು ತ
 msgid "That was too large to upload. Remove or shrink files and try again."
 msgstr "ಅಪ್‌ಲೋಡ್ ಮಾಡಲು ತುಂಬಾ ದೊಡ್ಡದಾಗಿತ್ತು. ಫೈಲ್‌ಗಳನ್ನು ತೆಗೆದುಹಾಕಿ ಅಥವಾ ಚಿಕ್ಕದಾಗಿಸಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
 
+#: src/features/requests/components/merge-button.tsx
+msgid "The branches could not be merged."
+msgstr "ಬ್ರಾಂಚ್‌ಗಳನ್ನು ಮರ್ಜ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+
+#: src/features/requests/components/request-panel.tsx
+msgid "The branches were merged, but the merge request could not be marked merged yet."
+msgstr "ಬ್ರಾಂಚ್‌ಗಳನ್ನು ಮರ್ಜ್ ಮಾಡಲಾಗಿದೆ, ಆದರೆ ಮರ್ಜ್ ರಿಕ್ವೆಸ್ಟ್ ಅನ್ನು ಇನ್ನೂ ಮರ್ಜ್ ಆಗಿದೆ ಎಂದು ಗುರುತಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."
+
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "The camera is already in use"
 msgstr "ಕ್ಯಾಮೆರಾ ಈಗಾಗಲೇ ಬಳಕೆಯಲ್ಲಿದೆ"
@@ -3269,6 +3295,7 @@ msgid "Too many requests"
 msgstr "ತುಂಬಾ ಹೆಚ್ಚು ವಿನಂತಿಗಳು"
 
 #: ../../../lib/web/src/components/ui/sort-selector.tsx
+msgctxt "sort order"
 msgid "Top"
 msgstr "ಅಗ್ರ"
 

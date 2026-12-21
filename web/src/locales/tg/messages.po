@@ -137,6 +137,14 @@ msgstr "{day}, аз {from} то {to}"
 msgid "{from} to {to}"
 msgstr "аз {from} то {to}"
 
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{before}</0> → <1>{value}</1>"
+msgstr "{label}: <0>{before}</0> → <1>{value}</1>"
+
+#: ../../../lib/web/src/components/entity/entity-activity-list.tsx
+msgid "{label}: <0>{value}</0>"
+msgstr "{label}: <0>{value}</0>"
+
 #: ../../../lib/web/src/components/game/game-draw-offer-banner.tsx
 msgid "{opponentName} offered a draw"
 msgstr "{opponentName} баробариро пешниҳод кард"
@@ -145,6 +153,11 @@ msgstr "{opponentName} баробариро пешниҳод кард"
 #: ../../../lib/web/src/components/ui/upload-progress.tsx
 msgid "{sentLabel} of {totalLabel}"
 msgstr "{sentLabel} аз {totalLabel}"
+
+#: src/features/requests/components/request-panel.tsx
+#: src/routes/$projectId.diff.tsx
+msgid "{source} → {target}"
+msgstr "{source} → {target}"
 
 #: ../../../lib/web/src/hooks/use-notification-category-picker.ts
 msgid "{topicLabel} moved to the {categoryLabel} category"
@@ -722,6 +735,7 @@ msgstr "Пӯшидани ҷустуҷӯ"
 #: ../../../lib/web/src/components/comment-tree-layout.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
 #: ../../../lib/web/src/components/tree-row.tsx
+#: src/features/board/components/board-container.tsx
 msgid "Collapse"
 msgstr "Печондан"
 
@@ -2625,6 +2639,10 @@ msgstr "Мувофиқат {relevance}, таваҷҷуҳ {weight}"
 msgid "Reload"
 msgstr ""
 
+#: src/features/editor/components/design-editor.tsx
+msgid "Remember last value"
+msgstr "Қимати охиринро дар хотир нигоҳ доштан"
+
 #: ../../../lib/web/src/components/calendar/month-grid.tsx
 #: ../../../lib/web/src/components/calendar/time-grid.tsx
 msgid "Reminder"
@@ -2751,7 +2769,7 @@ msgstr "Аз бозӣ таслим шудан?"
 
 #: ../../../lib/web/src/components/ui/sidebar.tsx
 msgid "Resize sidebar"
-msgstr ""
+msgstr "Тағйир додани андозаи панели паҳлӯ"
 
 #: src/features/requests/components/conflict-list.tsx
 msgid "Resolve these conflicts manually before merging."
@@ -3157,6 +3175,14 @@ msgstr "Фиристодан имконнопазир буд. Шояд файл�
 msgid "That was too large to upload. Remove or shrink files and try again."
 msgstr "Барои боркунӣ хеле калон буд. Файлҳоро тоза кунед ё хурд кунед ва аз нав кӯшиш кунед."
 
+#: src/features/requests/components/merge-button.tsx
+msgid "The branches could not be merged."
+msgstr "Шохаҳоро муттаҳид кардан ғайриимкон буд."
+
+#: src/features/requests/components/request-panel.tsx
+msgid "The branches were merged, but the merge request could not be marked merged yet."
+msgstr "Шохаҳо муттаҳид шуданд, аммо дархости муттаҳидсозиро ҳоло ҳамчун муттаҳидшуда қайд кардан ғайриимкон буд."
+
 #: ../../../lib/web/src/lib/shell-errors.ts
 msgid "The camera is already in use"
 msgstr "Камера аллакай истифода мешавад"
@@ -3269,6 +3295,7 @@ msgid "Too many requests"
 msgstr "Дархостҳои аз ҳад зиёд"
 
 #: ../../../lib/web/src/components/ui/sort-selector.tsx
+msgctxt "sort order"
 msgid "Top"
 msgstr "Беҳтарин"
 

@@ -6425,12 +6425,8 @@ def repositories_call(function, parameters):
 # service would not compare or merge two branches: the refusal {"error", "code"}
 # the service, core or the repository's host gave, under this app's own label
 # for it where it has one, its status mapped as any far end's is
-# (remote_answer). The raw text "no common ancestor", which cores up to 2.1 give
-# for branches sharing no history, is accepted for one release.
+# (remote_answer).
 def repositories_refusal(a, refusal):
-	if refusal.get("error") == "no common ancestor":
-		a.error.label(409, "errors.no_common_ancestor")
-		return
 	status, key, args = remote_answer(refusal, 409 if refusal.get("code") == None else 502)
 	a.error.label(status, key, **args)
 
